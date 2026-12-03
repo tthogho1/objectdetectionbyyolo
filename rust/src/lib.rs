@@ -1,10 +1,13 @@
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 
 mod yolo;
 
-static mut MODEL: Option<yolo::YoloV8> = None;
+thread_local! {
+    static MODEL: RefCell<Option<yolo::YoloV8>> = RefCell::new(None);
+}
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Detection {
@@ -41,15 +44,19 @@ pub async fn init(model_path: &str) -> Result<(), JsValue> {
             web_sys::console::log_1(&JsValue::from_str(&format!("[init:Err] model load failed: {}", e)));
             JsValue::from_str(&e.to_string())
         })?;
-    unsafe { MODEL = Some(model); }
+    MODEL.with(|m| *m.borrow_mut() = Some(model));
     web_sys::console::log_1(&JsValue::from_str("[init] Model loaded successfully."));
     Ok(())
 }
 
 #[wasm_bindgen]
 pub fn detect(image_data: Vec<u8>, width: u32, height: u32) -> Result<JsValue, JsValue> {
-    let model = unsafe { MODEL.as_ref().ok_or("Model not initialized")? };
-    let detections = model.detect(&image_data, width, height, 0.25, 0.45)
-        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let detections = MODEL.with(|m| -> Result<Vec<Detection>, JsValue> {
+        let model_ref = m.borrow();
+        let model = model_ref.as_ref().ok_or_else(|| JsValue::from_str("Model not initialized"))?;
+        model
+            .detect(&image_data, width, height, 0.25, 0.45)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    })?;
     serde_wasm_bindgen::to_value(&detections).map_err(|e| JsValue::from_str(&e.to_string()))
 }

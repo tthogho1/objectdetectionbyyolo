@@ -1,6 +1,6 @@
 use candle_core::{DType, Device, IndexOp, Module, Result, Tensor, D};
 use candle_nn::{
-    batch_norm, conv2d, conv2d_no_bias, ops, BatchNorm, Conv2d, Conv2dConfig, VarBuilder,
+    batch_norm, conv2d, conv2d_no_bias, BatchNorm, Conv2d, Conv2dConfig, VarBuilder,
 };
 use crate::Detection;
 use wasm_bindgen::prelude::*;

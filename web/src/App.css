@@ -36,6 +36,73 @@
   border-radius: 4px;
 }
 
+.mode-toggle {
+  margin-bottom: 1rem;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+}
+
+.mode-toggle button {
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  border: 1px solid #ccc;
+  background: #fff;
+  cursor: pointer;
+}
+
+.mode-toggle button:disabled {
+  background: #333;
+  color: #fff;
+  cursor: default;
+}
+
+.image-wrapper {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  background-color: #000;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.image-detector input[type='file'] {
+  margin: 10px;
+}
+
+.detection-crops {
+  margin-top: 30px;
+  text-align: left;
+  max-width: 960px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.crop-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.crop-item {
+  background: #f0f0f0;
+  border-radius: 6px;
+  padding: 6px;
+  text-align: center;
+}
+
+.crop-item canvas {
+  display: block;
+  max-width: 160px;
+  max-height: 160px;
+  background: #fff;
+}
+
+.crop-label {
+  font-size: 12px;
+  margin-top: 4px;
+}
+
 @media (max-width: 600px) {
   #root {
     padding: 1rem;
