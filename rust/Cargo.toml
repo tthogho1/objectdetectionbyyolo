@@ -25,3 +25,14 @@ candle-nn = "0.8.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.2", features = ["js"] }
+
+[profile.release]
+opt-level = 3        # maximize runtime speed (use "s" or "z" to prioritize smaller .wasm size instead)
+lto = true           # link-time optimization across crates
+codegen-units = 1    # better optimization at the cost of slower builds
+panic = "abort"      # smaller binary; pairs with console_error_panic_hook for diagnostics
+strip = true         # strip debug symbols from the final binary
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O3", "--enable-simd"]
+
