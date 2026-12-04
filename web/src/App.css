@@ -5,16 +5,6 @@
   text-align: center;
 }
 
-.camera-wrapper {
-  position: relative;
-  width: 100%;
-  max-width: 640px;
-  aspect-ratio: 4 / 3;
-  margin: 0 auto;
-  background-color: #000;
-  border-radius: 8px;
-  overflow: hidden;
-}
 
 .results {
   margin-top: 20px;
@@ -107,4 +97,306 @@
   #root {
     padding: 1rem;
   }
+}
+
+/* ---- Header ---- */
+.app-header h1 {
+  margin-bottom: 0.25rem;
+}
+
+.privacy-note {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+  color: #2e7d32;
+}
+
+.error-text {
+  color: #c62828;
+}
+
+/* ---- Bounding boxes (shared by both modes) ---- */
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bbox {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #00ff00;
+  background-color: rgba(0, 255, 0, 0.1);
+}
+
+.bbox-label {
+  position: absolute;
+  top: -20px;
+  left: 0;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-weight: bold;
+  white-space: nowrap;
+  color: #000;
+  background-color: #00ff00;
+}
+
+.bbox-highlight {
+  border: 3px solid #ff9800;
+  background-color: rgba(255, 152, 0, 0.15);
+}
+
+.bbox-highlight .bbox-label {
+  background-color: #ff9800;
+}
+
+/* ---- Camera mode layout ---- */
+.camera-mode {
+  text-align: left;
+}
+
+.camera-layout {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+}
+
+/* Keep in sync with LAYOUT_BREAKPOINT_PX in constants.ts */
+@media (min-width: 900px) {
+  .camera-layout {
+    grid-template-columns: minmax(0, 640px) 320px;
+    justify-content: center;
+    align-items: start;
+  }
+}
+
+/* The wrapper takes the video's aspect ratio so % positioned boxes line up with the image. */
+.camera-wrapper {
+  position: relative;
+  aspect-ratio: var(--ar, 1.3333);
+  width: min(100%, 640px, calc(70vh * var(--ar, 1.3333)));
+  background-color: #000;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.camera-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.inference-canvas {
+  display: none;
+}
+
+/* ---- Status banner ---- */
+.status-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 auto 1rem;
+  max-width: 976px;
+  padding: 0.6rem 0.9rem;
+  border-radius: 6px;
+  font-size: 0.95rem;
+}
+
+.status-info {
+  background: #e3f2fd;
+  color: #0d47a1;
+}
+
+.status-warning {
+  background: #fff3e0;
+  color: #e65100;
+}
+
+.status-error {
+  background: #ffebee;
+  color: #b71c1c;
+}
+
+/* ---- Auto-crop panel ---- */
+.auto-crop-panel {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.panel-status {
+  display: flex;
+  justify-content: space-between;
+  font-weight: bold;
+}
+
+.panel-status.status-running {
+  color: #2e7d32;
+}
+
+.panel-status.status-limit,
+.panel-status.status-error {
+  color: #c62828;
+}
+
+.fps {
+  font-weight: normal;
+  color: #666;
+}
+
+.panel-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.panel-buttons button,
+.gallery-header-actions button,
+.class-selector-tools button {
+  padding: 0.45rem 0.9rem;
+  border-radius: 6px;
+  border: 1px solid #ccc;
+  background: #fff;
+  cursor: pointer;
+}
+
+.panel-buttons .btn-start {
+  background: #2e7d32;
+  border-color: #2e7d32;
+  color: #fff;
+}
+
+.panel-buttons .btn-stop {
+  background: #c62828;
+  border-color: #c62828;
+  color: #fff;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.panel-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #666;
+}
+
+.threshold {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* ---- Class selector ---- */
+.class-selector summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.class-selector-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+
+.class-selector-tools input {
+  flex: 1 1 120px;
+  padding: 0.4rem;
+}
+
+.class-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.15rem 0.5rem;
+}
+
+.class-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: pointer;
+}
+
+/* ---- Gallery ---- */
+.crop-gallery {
+  max-width: 976px;
+  margin: 1.5rem auto 0;
+}
+
+.gallery-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.gallery-header-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.gallery-empty {
+  color: #666;
+}
+
+.gallery-grid {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.gallery-card {
+  background: #f0f0f0;
+  border-radius: 6px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gallery-card img {
+  width: 100%;
+  height: 120px;
+  object-fit: contain;
+  background: #fff;
+}
+
+.gallery-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.gallery-time {
+  color: #666;
+}
+
+.gallery-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.gallery-actions button {
+  padding: 2px 8px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
 }

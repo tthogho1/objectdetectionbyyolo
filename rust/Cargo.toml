@@ -34,5 +34,5 @@ panic = "abort"      # smaller binary; pairs with console_error_panic_hook for d
 strip = true         # strip debug symbols from the final binary
 
 [package.metadata.wasm-pack.profile.release]
-wasm-opt = ["-O3", "--enable-simd"]
+wasm-opt = ["-O3", "--enable-simd", "--enable-bulk-memory", "--enable-nontrapping-float-to-int", "--enable-sign-ext", "--enable-mutable-globals", "--enable-reference-types", "--enable-multivalue"]
 

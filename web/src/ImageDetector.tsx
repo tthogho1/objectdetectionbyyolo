@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { Detection } from './types';
+import type { Detection, WorkerResponse } from './types';
+import { MODEL_PATH } from './constants';
+import { MESSAGES } from './messages';
 
 interface Props {
   onDetections: (detections: Detection[]) => void;
@@ -11,23 +13,28 @@ const ImageDetector: React.FC<{ } & Props> = ({ onDetections, onImageLoaded }) =
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     workerRef.current = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 
-    workerRef.current.onmessage = e => {
-      const { type, detections } = e.data;
-      if (type === 'ready') {
+    workerRef.current.onmessage = (e: MessageEvent<WorkerResponse>) => {
+      const msg = e.data;
+      if (msg.type === 'ready') {
         setReady(true);
-      } else if (type === 'detections') {
+      } else if (msg.type === 'detections') {
         setBusy(false);
-        onDetections(detections);
+        setError(null);
+        onDetections(msg.detections);
+      } else if (msg.type === 'error') {
+        setBusy(false);
+        setError(msg.phase === 'init' ? MESSAGES.E01 : MESSAGES.E07);
       }
     };
 
-    workerRef.current.postMessage({ type: 'init', modelPath: '/yolov8n.safetensors' });
+    workerRef.current.postMessage({ type: 'init', modelPath: MODEL_PATH });
 
     return () => {
       workerRef.current?.terminate();
@@ -68,6 +75,7 @@ const ImageDetector: React.FC<{ } & Props> = ({ onDetections, onImageLoaded }) =
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      setError(null);
 
       const url = URL.createObjectURL(file);
       setImageUrl(prev => {
@@ -98,7 +106,8 @@ const ImageDetector: React.FC<{ } & Props> = ({ onDetections, onImageLoaded }) =
   return (
     <div className="image-detector">
       <input type="file" accept="image/*" onChange={handleFileChange} disabled={!ready} />
-      {!ready && <p>Loading model…</p>}
+      {error && <p className="error-text">{error}</p>}
+      {!ready && !error && <p>{MESSAGES.I02}</p>}
       {busy && <p>Detecting…</p>}
       {imageUrl && (
         <img
