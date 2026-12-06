@@ -99,6 +99,29 @@
   }
 }
 
+/* ---- Corner QR code ---- */
+.corner-qrcode {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  width: 96px;
+  height: 96px;
+  z-index: 1000;
+  border-radius: 8px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  background: #fff;
+  padding: 4px;
+}
+
+@media (max-width: 600px) {
+  .corner-qrcode {
+    width: 64px;
+    height: 64px;
+    top: 8px;
+    right: 8px;
+  }
+}
+
 /* ---- Header ---- */
 .app-header h1 {
   margin-bottom: 0.25rem;
