@@ -605,6 +605,42 @@ pub struct YoloV8 {
     head: DetectionHead,
 }
 
+/// Result of letterboxing: the resized+padded square image plus the
+/// parameters needed to map box coordinates back to the original image.
+struct Letterbox {
+    image: image::RgbImage,
+    scale: f32,
+    pad_x: f32,
+    pad_y: f32,
+}
+
+/// Resize `img` to fit within `size` x `size` while preserving aspect ratio,
+/// then pad the remaining area with a neutral gray (114,114,114), matching
+/// the standard YOLOv8 letterbox preprocessing. This avoids the bounding-box
+/// distortion caused by a naive stretch-to-square resize.
+fn letterbox(img: &image::DynamicImage, size: u32) -> Letterbox {
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let scale = (size as f32 / w).min(size as f32 / h);
+    let new_w = (w * scale).round() as u32;
+    let new_h = (h * scale).round() as u32;
+
+    let resized = img.resize_exact(new_w.max(1), new_h.max(1), image::imageops::FilterType::Triangle);
+    let resized = resized.to_rgb8();
+
+    let pad_x = ((size - new_w) / 2) as f32;
+    let pad_y = ((size - new_h) / 2) as f32;
+
+    let mut canvas = image::RgbImage::from_pixel(size, size, image::Rgb([114, 114, 114]));
+    image::imageops::overlay(&mut canvas, &resized, pad_x as i64, pad_y as i64);
+
+    Letterbox {
+        image: canvas,
+        scale,
+        pad_x,
+        pad_y,
+    }
+}
+
 impl YoloV8 {
     pub fn load(weights: &[u8]) -> Result<Self> {
         let dev = Device::Cpu;
@@ -636,10 +672,10 @@ impl YoloV8 {
             .ok_or_else(|| candle_core::Error::Msg("Failed to create image buffer from raw data".to_string()))?;
             
         let img = image::DynamicImage::ImageRgba8(img_buffer);
-        let img = img.resize_exact(640, 640, image::imageops::FilterType::Triangle);
-        let img = img.to_rgb8();
-        let data = img.into_raw();
-        let tensor = Tensor::from_vec(data, (640, 640, 3), &dev)?
+        const MODEL_SIZE: u32 = 640;
+        let lb = letterbox(&img, MODEL_SIZE);
+        let data = lb.image.clone().into_raw();
+        let tensor = Tensor::from_vec(data, (MODEL_SIZE as usize, MODEL_SIZE as usize, 3), &dev)?
             .permute((2, 0, 1))?
             .to_dtype(DType::F32)?
             .affine(1. / 255., 0.)?
@@ -681,12 +717,20 @@ impl YoloV8 {
                 let y1 = cy - h / 2.;
                 let x2 = cx + w / 2.;
                 let y2 = cy + h / 2.;
-                
+
+                // Undo the letterbox transform: remove padding, then undo
+                // the scale, finally normalize against the original image
+                // dimensions (not the fixed 640x640 model input).
+                let orig_x1 = (x1 - lb.pad_x) / lb.scale;
+                let orig_y1 = (y1 - lb.pad_y) / lb.scale;
+                let orig_x2 = (x2 - lb.pad_x) / lb.scale;
+                let orig_y2 = (y2 - lb.pad_y) / lb.scale;
+
                 detections.push(Bbox {
-                    x1: x1 / 640.0,
-                    y1: y1 / 640.0,
-                    x2: x2 / 640.0,
-                    y2: y2 / 640.0,
+                    x1: (orig_x1 / width as f32).clamp(0.0, 1.0),
+                    y1: (orig_y1 / height as f32).clamp(0.0, 1.0),
+                    x2: (orig_x2 / width as f32).clamp(0.0, 1.0),
+                    y2: (orig_y2 / height as f32).clamp(0.0, 1.0),
                     confidence,
                     class_id: class_index,
                 });
@@ -733,7 +777,10 @@ fn non_max_suppression(bboxes: &[Bbox], threshold: f32) -> Vec<Bbox> {
         }
         selected.push(bboxes[i].clone());
         for j in (i + 1)..bboxes.len() {
-            if active[j] && iou(&bboxes[i], &bboxes[j]) > threshold {
+            if active[j]
+                && bboxes[i].class_id == bboxes[j].class_id
+                && iou(&bboxes[i], &bboxes[j]) > threshold
+            {
                 active[j] = false;
             }
         }
