@@ -32,6 +32,11 @@ function App() {
 
   return (
     <div className="App">
+      <img
+        src="/qrcode_huggingface.co.png"
+        alt="Hugging Face Space QR code"
+        className="corner-qrcode"
+      />
       <header className="app-header">
         <h1>YOLOv8 WASM Object Detection</h1>
         <p className="privacy-note">{MESSAGES.I01}</p>
