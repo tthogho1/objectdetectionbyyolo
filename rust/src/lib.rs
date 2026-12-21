@@ -124,3 +124,78 @@ pub fn crop_to_jpeg(
     Ok(out)
 }
 
+/// Convert milliseconds since the Unix epoch into (year, month, day) using
+/// Howard Hinnant's civil_from_days algorithm, avoiding a chrono/time dependency.
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; // [0, 399]
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32; // [1, 31]
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32; // [1, 12]
+    let y = if m <= 2 { y + 1 } else { y };
+    (y, m, d)
+}
+
+fn ms_to_zip_datetime(ms: f64) -> zip::DateTime {
+    let secs = (ms / 1000.0).floor() as i64;
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    let hour = (rem / 3600) as u8;
+    let min = ((rem % 3600) / 60) as u8;
+    let sec = (rem % 60) as u8;
+    let (y, m, d) = civil_from_days(days);
+    zip::DateTime::from_date_and_time(y.clamp(1980, 2107) as u16, m as u8, d as u8, hour, min, sec)
+        .unwrap_or_default()
+}
+
+/// Bundle multiple already-encoded files (e.g. JPEG crops) into an
+/// uncompressed (stored) ZIP archive, entirely in Rust/WASM. `data` is the
+/// concatenation of every file's bytes in order; `lengths` gives each file's
+/// byte length so the individual slices can be recovered, and `mtimes_ms`
+/// gives each file's modified time as milliseconds since the Unix epoch.
+/// This mirrors `buildZip` in web/src/lib/zip.ts (fflate, level 0).
+#[wasm_bindgen]
+pub fn build_zip(
+    names: Vec<String>,
+    data: Vec<u8>,
+    lengths: Vec<u32>,
+    mtimes_ms: Vec<f64>,
+) -> Result<Vec<u8>, JsValue> {
+    if names.len() != lengths.len() || names.len() != mtimes_ms.len() {
+        return Err(JsValue::from_str("names/lengths/mtimes_ms length mismatch"));
+    }
+
+    use std::io::{Cursor, Write};
+    use zip::write::{SimpleFileOptions, ZipWriter};
+    use zip::CompressionMethod;
+
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let mut offset = 0usize;
+        for i in 0..names.len() {
+            let len = lengths[i] as usize;
+            let end = offset
+                .checked_add(len)
+                .filter(|&end| end <= data.len())
+                .ok_or_else(|| JsValue::from_str("data shorter than sum of lengths"))?;
+            let chunk = &data[offset..end];
+            offset = end;
+
+            let options = SimpleFileOptions::default()
+                .compression_method(CompressionMethod::Stored)
+                .last_modified_time(ms_to_zip_datetime(mtimes_ms[i]));
+            zip.start_file(&names[i], options)
+                .map_err(|e| JsValue::from_str(&format!("zip start_file failed: {e}")))?;
+            zip.write_all(chunk)
+                .map_err(|e| JsValue::from_str(&format!("zip write failed: {e}")))?;
+        }
+        zip.finish()
+            .map_err(|e| JsValue::from_str(&format!("zip finish failed: {e}")))?;
+    }
+    Ok(buf.into_inner())
+}
