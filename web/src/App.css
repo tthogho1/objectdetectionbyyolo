@@ -88,9 +88,76 @@
   background: #fff;
 }
 
+.crop-zoom-trigger {
+  display: block;
+  padding: 0;
+  margin: 0 auto;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+  line-height: 0;
+}
+
+.crop-zoom-trigger:hover canvas,
+.crop-zoom-trigger:focus-visible canvas {
+  outline: 2px solid #646cff;
+  outline-offset: 2px;
+}
+
 .crop-label {
   font-size: 12px;
   margin-top: 4px;
+}
+
+.crop-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+  cursor: zoom-out;
+}
+
+.crop-lightbox-content {
+  position: relative;
+  background: #1a1a1a;
+  border-radius: 8px;
+  padding: 16px;
+  text-align: center;
+  cursor: default;
+  max-width: 90vw;
+  max-height: 90vh;
+}
+
+.crop-lightbox-content canvas {
+  display: block;
+  max-width: 85vw;
+  max-height: 80vh;
+  background: #fff;
+}
+
+.crop-lightbox-content .crop-label {
+  color: #f0f0f0;
+}
+
+.crop-lightbox-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.crop-lightbox-close:hover {
+  background: rgba(255, 255, 255, 0.3);
 }
 
 @media (max-width: 600px) {
