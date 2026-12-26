@@ -46,8 +46,8 @@ function App() {
   return (
     <div className="App">
       <img
-        src="/qrcode_huggingface.co.png"
-        alt="Hugging Face Space QR code"
+        src="/nJw1LG.png"
+        alt="QR code for this app"
         className="corner-qrcode"
       />
       <header className="app-header">
