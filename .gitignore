@@ -22,3 +22,8 @@ web/tests/reports/
 # Claude Code
 CLAUDE.md
 .claude/
+
+# Vercel project link
+.vercel/
+.vercel
+.env*
