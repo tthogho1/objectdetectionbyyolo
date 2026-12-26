@@ -275,6 +275,23 @@ mod tests {
             let (tensor, lb) = preprocess(&frame, w, h).unwrap();
             assert_eq!(tensor.dims(), &[1, 3, in_h, in_w], "UT-PRE-001: {w}x{h}");
             assert_eq!((lb.pad_x, lb.pad_y), (pad_x, pad_y), "UT-PRE-001: {w}x{h}");
+
+            // The white image must sit exactly where the padding says it does.
+            let (left, top) = (pad_x as usize, pad_y as usize);
+            let scale = 640. / w.max(h) as f32;
+            let right = left + ((w as f32 * scale).round() as usize).max(1);
+            let bottom = top + ((h as f32 * scale).round() as usize).max(1);
+            let red = tensor.get(0).unwrap().get(0).unwrap();
+            for (y, row) in red.to_vec2::<f32>().unwrap().iter().enumerate() {
+                for (x, value) in row.iter().enumerate() {
+                    let inside = (left..right).contains(&x) && (top..bottom).contains(&y);
+                    let expected = if inside { 1. } else { 114. / 255. };
+                    assert!(
+                        (value - expected).abs() < 1e-5,
+                        "UT-PRE-001: {w}x{h} at ({x}, {y}): {value} != {expected}"
+                    );
+                }
+            }
         }
     }
 

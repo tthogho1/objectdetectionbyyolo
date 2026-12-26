@@ -1030,7 +1030,7 @@ UI の言語は、既存画面（`Live Camera` / `Upload Image` / `Loading model
 | レベル | 実行手段 | 主な対象 | 方針 |
 | --- | --- | --- | --- |
 | 単体 | vitest | `lib/detection`、`lib/tracker`、`lib/fileName`、`lib/zip`、`lib/cameraError`、`galleryReducer` | 純粋関数を境界値で確認する（IoU=0.3 ちょうど、missed=14/15、しきい値ちょうど、上限 199/200、名前の重複、ゼロ埋め、空白入りラベル）。`zip` は fflate の `unzipSync` で中身とファイル名を確認する |
-| 単体 | cargo-test | Rust（深さ方向畳み込み・後処理・両モデルの推論） | 両モデルの出力を Ultralytics の基準値と比べる。ネイティブターゲットで実行する（`docs/tests/unit/yolo.md`） |
+| 単体 | cargo-test | Rust（SiLU・深さ方向畳み込み・アンカー・前処理・後処理・両モデルの推論） | 両モデルの出力を Ultralytics の基準値と比べる。ネイティブターゲットで実行する（`docs/tests/unit/yolo.md`） |
 | 結合 | vitest + React Testing Library（jsdom） | ClassSelector、AutoCropPanel、CropGallery、CameraMode + Worker モック | Worker・`getUserMedia`・`createImageBitmap`・`OffscreenCanvas` はモックにする。frameId の対応付け、検出エラー後の継続、上限到達での停止、確認ダイアログ、Object URL の解放を確認する |
 | 総合 | Playwright（Chromium） | SCR-01 の一連の流れ | `--use-fake-ui-for-media-stream` `--use-fake-device-for-media-stream` `--use-file-for-fake-video-capture=tests/e2e/fixtures/*.y4m` で偽カメラを使う。クラス選択 → 開始 → ギャラリーに追加 → 個別DL / ZIP（`page.waitForEvent('download')`）→ 削除。カメラ拒否時の表示も確認する。本番ビルド（`npm run preview`）に対して実行する |
 | 手動 | 実機 | スマホ（iOS Safari / Android Chrome）、HF Space 上の動作 | カメラ切替、縦画面の表示、FPS 目標、iframe 内のカメラ権限（4-1 の注意）、ダウンロード動作 |
