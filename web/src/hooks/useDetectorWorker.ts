@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DETECT_ERROR_LIMIT, MODEL_PATH } from '../constants';
+import { DETECT_ERROR_LIMIT, MODELS } from '../constants';
 import { logger } from '../lib/logger';
-import type { DetectRequest, Detection, WorkerRequest, WorkerResponse, WorkerStatus } from '../types';
+import type { DetectRequest, Detection, ModelId, WorkerRequest, WorkerResponse, WorkerStatus } from '../types';
 
 export interface DetectorHandlers {
   onDetections?: (frameId: number | undefined, detections: Detection[]) => void;
   onDetectError?: (frameId: number | undefined, message: string) => void;
+}
+
+export interface DetectorOptions {
+  model: ModelId;
+  /** Consecutive detection failures after which the status becomes 'error'. */
+  errorLimit?: number;
+  /** Time spent inside the WASM `detect()` call, reported for every frame. */
+  onInferenceTime?: (ms: number) => void;
 }
 
 export interface DetectorWorker {
@@ -16,25 +24,40 @@ export interface DetectorWorker {
   handlersRef: React.MutableRefObject<DetectorHandlers>;
 }
 
-export function useDetectorWorker(): DetectorWorker {
+/**
+ * Owns one detector worker. Changing `model` replaces the worker, which frees
+ * the previous model's WASM memory and drops any response still in flight.
+ */
+export function useDetectorWorker({
+  model,
+  errorLimit = DETECT_ERROR_LIMIT,
+  onInferenceTime,
+}: DetectorOptions): DetectorWorker {
   const workerRef = useRef<Worker | null>(null);
   const handlersRef = useRef<DetectorHandlers>({});
-  const [status, setStatus] = useState<WorkerStatus>('loading');
+  const onInferenceTimeRef = useRef(onInferenceTime);
+  onInferenceTimeRef.current = onInferenceTime;
+  // Tagged with its model, so a switch reads as 'loading' in the same render.
+  const [state, setState] = useState<{ model: ModelId; status: WorkerStatus }>({ model, status: 'loading' });
+  const status = state.model === model ? state.status : 'loading';
 
   useEffect(() => {
     const worker = new Worker(new URL('../worker.ts', import.meta.url), { type: 'module' });
     workerRef.current = worker;
+    const setStatus = (next: WorkerStatus) => setState({ model, status: next });
+    setStatus('loading');
     let consecutiveErrors = 0;
 
     worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
       const msg = e.data;
       switch (msg.type) {
         case 'ready':
-          logger.info('Model ready');
+          logger.info(`Model ready: ${model}`);
           setStatus('ready');
           break;
         case 'detections':
           consecutiveErrors = 0;
+          if (msg.inferenceMs !== undefined) onInferenceTimeRef.current?.(msg.inferenceMs);
           handlersRef.current.onDetections?.(msg.frameId, msg.detections);
           break;
         case 'error':
@@ -44,7 +67,7 @@ export function useDetectorWorker(): DetectorWorker {
             return;
           }
           consecutiveErrors += 1;
-          if (consecutiveErrors >= DETECT_ERROR_LIMIT) {
+          if (consecutiveErrors >= errorLimit) {
             logger.error(`Detection failed ${consecutiveErrors} times in a row`, { frameId: msg.frameId });
             setStatus('error');
           }
@@ -57,14 +80,16 @@ export function useDetectorWorker(): DetectorWorker {
       setStatus('error');
     };
 
-    const init: WorkerRequest = { type: 'init', modelPath: MODEL_PATH };
+    const init: WorkerRequest = { type: 'init', modelPath: MODELS[model].path, modelType: model };
     worker.postMessage(init);
 
     return () => {
+      worker.onmessage = null;
+      worker.onerror = null;
       worker.terminate();
       workerRef.current = null;
     };
-  }, []);
+  }, [model, errorLimit]);
 
   const detect = useCallback((req: DetectRequest) => {
     workerRef.current?.postMessage(req, [req.imageData.buffer]);

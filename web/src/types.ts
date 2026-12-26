@@ -17,11 +17,14 @@ export type DetectRequest = {
   height: number;
 };
 
-export type WorkerRequest = { type: 'init'; modelPath: string } | DetectRequest;
+/** Must stay in sync with `Model::load` in rust/src/yolo/mod.rs. */
+export type ModelId = 'v8n' | '11n';
+
+export type WorkerRequest = { type: 'init'; modelPath: string; modelType: ModelId } | DetectRequest;
 
 export type WorkerResponse =
   | { type: 'ready' }
-  | { type: 'detections'; frameId?: number; detections: Detection[] }
+  | { type: 'detections'; frameId?: number; detections: Detection[]; inferenceMs?: number }
   | { type: 'error'; phase: 'init' | 'detect'; message: string; frameId?: number };
 
 // ---- UI side ----

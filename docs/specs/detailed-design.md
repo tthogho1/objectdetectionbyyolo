@@ -1,13 +1,14 @@
 # 詳細設計書：カメラ検出オブジェクトの自動クロップ機能
 
 - 作成日: 2026-12-04
-- 対象: objectdetectionbyyolo（YOLOv8n × Rust/Candle → WebAssembly × React）
+- 対象: objectdetectionbyyolo（YOLOv8n / YOLO11n × Rust/Candle → WebAssembly × React）
 - 入力資料: `docs/specs/requirements-definition.md`（承認済み）、`docs/specs/basic-design.md`（承認済み）
 - ステータス: 承認済み（2026-12-05）
 - 更新: 2026-12-05 実装結果を反映（`changes/20261205-auto-crop/`）
+- 更新: 2026-12-26 YOLO11n の追加とモデル切り替えを反映（`changes/20261226-yolo11-model-switch/`）
 
 > サーバー API・DB はないため、`docs/specs/api/openapi.yaml` は作らない。「API」はメインスレッドと Worker 間のメッセージと、TS モジュールの関数インターフェースを指す。
-> **Rust/WASM（`rust/`）は変更しない**（基本設計 0-1）。
+> Rust/WASM の推論部の構成は 2-6 を参照（モデル切り替えで追加）。
 
 ---
 
@@ -25,11 +26,11 @@ sequenceDiagram
   participant Wasm as WASM(lib.rs)
   participant Host as 静的配信
 
-  CM->>HW: マウント（status = 'loading'）
+  CM->>HW: マウント / model の変更（status = 'loading'）
   HW->>W: new Worker(worker.ts, {type: 'module'})
-  HW->>W: postMessage({type: 'init', modelPath: MODEL_PATH})
+  HW->>W: postMessage({type: 'init', modelPath: MODELS[model].path, modelType: model})
   W->>Wasm: initWasm()
-  W->>Wasm: init(modelPath)
+  W->>Wasm: init(modelPath, modelType)
   Wasm->>Host: fetch(modelPath)
   alt 成功
     Wasm-->>W: Ok
@@ -40,7 +41,7 @@ sequenceDiagram
     W-->>HW: {type: 'error', phase: 'init', message}
     HW->>CM: status = 'error' → MSG-E01 を表示
   end
-  Note over CM,HW: アンマウント時に worker.terminate()
+  Note over CM,HW: アンマウント時と model の変更時に worker.terminate()
 ```
 
 #### SEQ-02: フレームループと自動クロップ（E-02 / M-03 / M-04 / M-06）
@@ -280,6 +281,10 @@ classDiagram
   class GalleryCard {
     +item: GalleryItem
   }
+  class ModelSelector {
+    +model: ModelId
+    +inferenceMs: number|null
+  }
   class useDetectorWorker {
     <<hook>>
     +status: WorkerStatus
@@ -348,6 +353,8 @@ classDiagram
 
   App --> CameraMode
   App --> ImageDetector
+  App --> ModelSelector
+  ImageDetector ..> useDetectorWorker
   CameraMode --> CameraView
   CameraMode --> BoundingBoxOverlay
   CameraMode --> AutoCropPanel
@@ -376,7 +383,8 @@ classDiagram
 
 | 名前 | 配置 | 責務 | 主な依存 | 新規/変更 |
 | --- | --- | --- | --- | --- |
-| App | `web/src/App.tsx` | モード切り替え、ヘッダー（プライバシー表示 M-10）、DLG-03（CameraMode から通知されたギャラリー件数で判定） | CameraMode, ImageDetector, BoundingBoxOverlay, DetectionCrops | 変更 |
+| App | `web/src/App.tsx` | モード切り替え、ヘッダー（プライバシー表示 M-10）、DLG-03（CameraMode から通知されたギャラリー件数で判定） | CameraMode, ImageDetector, ModelSelector, BoundingBoxOverlay, DetectionCrops | 変更 |
+| ModelSelector | `web/src/components/ModelSelector.tsx` | モデルの選択と推論時間の表示（F-12）。選択中のモデルは App が持つ | constants | 新規 |
 | CameraMode | `web/src/components/CameraMode.tsx` | SCR-01 のコンテナ。フック群を組み合わせ、自動クロップの設定・状態と `handleResult` を持つ | 下記フック、Tracker、crop、fileName | 新規（`Camera.tsx` を置き換え） |
 | CameraView | `web/src/components/CameraView.tsx` | `<video>` と推論用 `<canvas>`（非表示）。映像の縦横比に合わせたコンテナ | — | 新規 |
 | BoundingBoxOverlay | `web/src/components/BoundingBoxOverlay.tsx` | ボックス描画。`isHighlighted` が true のボックスを強調色にする | — | `App.tsx` から移動・変更 |
@@ -400,13 +408,13 @@ classDiagram
 | logger | `web/src/lib/logger.ts` | レベル付きコンソール出力（3-3） | — | 新規 |
 | time | `web/src/lib/time.ts` | `pad`（ゼロ埋め）と `formatClock`（HH:mm:ss）。fileName と GalleryCard が共有する | — | 新規（レビューで追加） |
 | autoCropStatus | `web/src/lib/autoCropStatus.ts` | `deriveAutoCropStatus`（5-2 の優先順で AutoCropStatus を求める純粋関数） | — | 新規（レビューで追加） |
-| cocoClasses | `web/src/lib/cocoClasses.ts` | `COCO_CLASSES`（Rust `yolo.rs` と同じ順序・表記） | — | 新規 |
+| cocoClasses | `web/src/lib/cocoClasses.ts` | `COCO_CLASSES`（Rust `yolo/image_ops.rs` と同じ順序・表記） | — | 新規 |
 | constants | `web/src/constants.ts` | パラメータ（5-1） | — | 新規 |
 | messages | `web/src/messages.ts` | 表示メッセージ（5-3） | — | 新規 |
 | vite-env | `web/src/vite-env.d.ts` | `import.meta.env` の型（`vite/client`） | — | 新規 |
 | types | `web/src/types.ts` | `Detection`、Worker メッセージ型、`GalleryItem` など | — | 変更 |
 | worker | `web/src/worker.ts` | frameId の受け渡し、`error` 応答 | web/pkg/yolo_wasm | 変更 |
-| ImageDetector | `web/src/ImageDetector.tsx` | 既存。`error` 受信で `busy` を解除し、phase=init なら MSG-E01、detect なら MSG-E07 を出す。検出成功時と新しいファイル選択時にエラー表示を消す。Worker 処理は `useDetectorWorker` と重複するが、SCR-02 は最小変更とする方針で**許容する**（共通化は今後の改修で行う） | worker.ts | 変更（軽微） |
+| ImageDetector | `web/src/ImageDetector.tsx` | 既存。`error` 受信で `busy` を解除し、phase=init なら MSG-E01、detect なら MSG-E07 を出す。検出成功時と新しいファイル選択時にエラー表示を消す。Worker 処理は `useDetectorWorker` を使う。モデル切り替え後、準備ができたら表示中の画像を検出し直す。`children`（BoundingBoxOverlay）は `.image-frame` の中で画像に重ねる | useDetectorWorker | 変更（軽微） |
 | DetectionCrops | `web/src/DetectionCrops.tsx` | 既存のまま | — | なし |
 | Camera | `web/src/Camera.tsx` | **削除**（CameraMode / CameraView / useFrameLoop に分ける） | — | 削除 |
 
@@ -422,13 +430,15 @@ export interface Detection {            // Rust lib.rs の Detection と一致�
 }
 
 // ---- Worker メッセージ ----
+export type ModelId = 'v8n' | '11n'; // Rust の Model::load と一致させる
+
 export type WorkerRequest =
-  | { type: 'init'; modelPath: string }
+  | { type: 'init'; modelPath: string; modelType: ModelId }
   | { type: 'detect'; frameId?: number; imageData: Uint8Array; width: number; height: number };
 
 export type WorkerResponse =
   | { type: 'ready' }
-  | { type: 'detections'; frameId?: number; detections: Detection[] }
+  | { type: 'detections'; frameId?: number; detections: Detection[]; inferenceMs?: number }
   | { type: 'error'; phase: 'init' | 'detect'; message: string; frameId?: number };
 
 // ---- 画面側 ----
@@ -554,7 +564,12 @@ export interface DetectorHandlers {
   onDetections?: (frameId: number | undefined, dets: Detection[]) => void;
   onDetectError?: (frameId: number | undefined, message: string) => void;
 }
-export function useDetectorWorker(): {
+export interface DetectorOptions {
+  model: ModelId;
+  errorLimit?: number; // 既定は DETECT_ERROR_LIMIT
+  onInferenceTime?: (ms: number) => void;
+}
+export function useDetectorWorker(options: DetectorOptions): {
   status: WorkerStatus;
   detect(req: DetectRequest): void; // buffer を transfer して送る
   handlersRef: React.MutableRefObject<DetectorHandlers>;
@@ -562,8 +577,10 @@ export function useDetectorWorker(): {
 ```
 
 - マウント時に Worker を作って `init` を送る。アンマウント時に `terminate()`
+- `model` が変わったら Worker を終了して作り直す。前のモデルの WASM メモリを解放し、処理中だった応答も届かないようにするため
+- status は対象の model と組で持つ。切り替え直後の描画から `loading` になり、準備前の Worker に `detect` を送らない
 - 画面に出す文言は status から決めるため、エラー文字列は返さない（詳細は logger に出す）
-- 検出失敗（`error` phase=detect）の連続回数をフック内で数え、`DETECT_ERROR_LIMIT` に達したら status=error にする。`detections` を受け取ったら 0 に戻す
+- 検出失敗（`error` phase=detect）の連続回数をフック内で数え、`errorLimit`（既定 `DETECT_ERROR_LIMIT`）に達したら status=error にする。`detections` を受け取ったら 0 に戻す。ImageDetector は上限なしとし、画像ごとの失敗をモデルの失敗と扱わない
 - ハンドラーは ref で持ち、Worker の作り直しを起こさない（既存 `ImageDetector` の問題を避ける）
 
 #### `hooks/useCameraStream.ts`
@@ -677,6 +694,20 @@ App
 - `.crop-grid`（既存）を流用。カード幅は 140px、サムネイルは `object-fit: contain; height: 120px`
 - 強調ボックス: 通常 `#00ff00`、強調 `#ff9800`（太さ 3px）
 
+### 2-6. Rust 推論部（`rust/src/yolo/`）
+
+| ファイル | 責務 |
+| --- | --- |
+| `mod.rs` | `Model`（`V8` / `V11`）。`Model::load(model_type, weights)` と `detect` |
+| `blocks.rs` | 共通部品（ConvBlock、Bottleneck、C2f、SPPF、深さ方向畳み込み） |
+| `head.rs` | 検出ヘッド（DFL、アンカー、ボックスへの変換）。クラス分岐の構成だけがモデルで違う |
+| `image_ops.rs` | レターボックス、しきい値判定、NMS、`COCO_CLASSES` |
+| `v8.rs` / `v11.rs` | 各モデルの層の定義 |
+
+- バッチ正規化はロード時に畳み込みへ統合し、推論時の計算を減らす
+- 深さ方向畳み込みは専用の実装を使う。Candle の CPU 版 `conv2d` はグループごとに別々の畳み込みを行うため、チャンネル数だけ繰り返すと遅い
+- SPPF の最大値プーリングは端の値を繰り返して余白を埋める。ゼロで埋めると負の値より大きくなり、Ultralytics の出力とずれる
+
 ---
 
 ## 3. 実装方針
@@ -686,6 +717,7 @@ App
 ```
 web/
 ├── public/
+│   ├── yolo11n.safetensors      # Git LFS（初期モデル）
 │   ├── yolov8n.safetensors      # Git LFS（既存）
 │   └── serve.json               # 新規: 本番ヘッダー（FILE-04）
 ├── src/
@@ -732,7 +764,7 @@ web/
 | 再生中にカメラが切れた | MediaStreamTrack | `track.onended` | `CAMERA_IN_USE` として扱う | MSG-E05 |
 | `createImageBitmap` 失敗 | useFrameLoop | 例外 | そのフレームを捨てて続ける | なし（warn ログ） |
 | 切り抜き・JPEG 化失敗 | crop | Promise reject | その1枚を捨てる（その物体は追跡中のため再試行しない。要件 4-3 (1) で許容）。続けて動く | MSG-W02（5秒で消える） |
-| 静止画の検出失敗 | ImageDetector | `error` phase=detect | busy を解除する。次の成功・新しいファイル選択で表示を消す | MSG-E07 |
+| 静止画の検出失敗・画像を開けない | ImageDetector | `error` phase=detect、`image.onerror` | 新しいファイルを選んだ時点で前の画像と結果を消す。busy を解除する。次の成功・新しいファイル選択で表示を消す | MSG-E07 |
 | ZIP 作成失敗（メモリ不足など） | zip | 例外 | ギャラリーは残す。再実行できる | MSG-E06 |
 | frameId の不一致 | useFrameLoop | 比較 | bitmap を close して次へ | なし（warn ログ） |
 
@@ -772,8 +804,8 @@ web/
 - `ImageBitmap` / Object URL / MediaStream / Worker を解放しないまま捨てない
 - 画像・Blob を `fetch` / `XMLHttpRequest` / `sendBeacon` / WebSocket で扱わない。localStorage / sessionStorage / IndexedDB / Cookie / Cache API に書かない
 - 外部 CDN からスクリプト・スタイル・フォントを読み込まない
-- `Detection` 型を Rust / TS の片側だけ変更しない。`COCO_CLASSES` を `yolo.rs` と違う順序・表記にしない
-- フレームループの中で毎フレーム React state を更新するのは `detections` だけにする（FPS は1秒ごと）
+- `Detection` 型を Rust / TS の片側だけ変更しない。`COCO_CLASSES` を `yolo/image_ops.rs` と違う順序・表記にしない
+- フレームループの中で毎フレーム React state を更新するのは `detections` と推論時間（ms に丸めた値）だけにする（FPS は1秒ごと）
 - 利用者の入力（検索文字列など）をファイル名に使わない
 
 ---
@@ -786,6 +818,7 @@ web/
 
 | ファイル | 配置 | サイズ目安 | キャッシュ |
 | --- | --- | --- | --- |
+| `yolo11n.safetensors` | `web/public/` → `/yolo11n.safetensors` | 5.3MB | ブラウザの HTTP キャッシュ |
 | `yolov8n.safetensors` | `web/public/` → `/yolov8n.safetensors` | 6.4MB | ブラウザの HTTP キャッシュ |
 | `yolo_wasm_bg.wasm` / JS | Vite バンドル（ハッシュ付き） | — | 長期キャッシュ |
 | `serve.json` | `web/public/` → `dist/serve.json` | 1KB 未満 | `serve` が読む（配信設定） |
@@ -842,7 +875,8 @@ web/
 
 | 定数名 | 値 | 説明 | 根拠 |
 | --- | --- | --- | --- |
-| `MODEL_PATH` | `'/yolov8n.safetensors'` | モデル重みのパス | 既存 |
+| `MODELS` | `v8n`: YOLOv8n、`/yolov8n.safetensors`<br/>`11n`: YOLO11n、`/yolo11n.safetensors` | モデルごとの表示名と重みのパス | 要件 F-12 |
+| `DEFAULT_MODEL` | `'11n'` | 初期のモデル | v8n より速く、精度も高いため |
 | `INFERENCE_LONG_SIDE` | `640` | 推論用キャンバスの長辺（px） | 基本設計 2-3 |
 | `CAMERA_IDEAL_WIDTH` / `CAMERA_IDEAL_HEIGHT` | `1280` / `720` | `getUserMedia` の希望解像度（元解像度の切り抜き用） | 要件 4-3 (2) |
 | `DEFAULT_FACING_MODE` | `'environment'` | 初期のカメラ | 既存 |
@@ -908,7 +942,7 @@ web/
 
 #### 検出ラベル
 
-COCO-80 クラス名。正本は `rust/src/yolo.rs` のラベル表で、`web/src/lib/cocoClasses.ts` の `COCO_CLASSES` はその写しとする（同じ順序・表記）。
+COCO-80 クラス名。正本は `rust/src/yolo/image_ops.rs` のラベル表で、`web/src/lib/cocoClasses.ts` の `COCO_CLASSES` はその写しとする（同じ順序・表記）。
 
 ### 5-3. メッセージ一覧（`web/src/messages.ts`）
 
@@ -983,6 +1017,7 @@ UI の言語は、既存画面（`Live Camera` / `Upload Image` / `Loading model
 | 利用タイミング | 開発環境の準備時だけ（実行時はアプリ自身が配信するファイルを使う） |
 | 認証 | 不要 |
 | 障害時 | Git LFS（`git lfs pull`）で取得する |
+| YOLO11n | Ultralytics の `yolo11n.pt` を `scripts/convert_yolo11.py` で変換する（ライセンス: AGPL-3.0） |
 
 ---
 
@@ -993,7 +1028,7 @@ UI の言語は、既存画面（`Live Camera` / `Upload Image` / `Loading model
 | レベル | 実行手段 | 主な対象 | 方針 |
 | --- | --- | --- | --- |
 | 単体 | vitest | `lib/detection`、`lib/tracker`、`lib/fileName`、`lib/zip`、`lib/cameraError`、`galleryReducer` | 純粋関数を境界値で確認する（IoU=0.3 ちょうど、missed=14/15、しきい値ちょうど、上限 199/200、名前の重複、ゼロ埋め、空白入りラベル）。`zip` は fflate の `unzipSync` で中身とファイル名を確認する |
-| 単体 | cargo-test | 既存の Rust（前処理・NMS・デコード） | 今回は変更しないので回帰確認だけ。ネイティブターゲットで実行する |
+| 単体 | cargo-test | Rust（深さ方向畳み込み・後処理・両モデルの推論） | 両モデルの出力を Ultralytics の基準値と比べる。ネイティブターゲットで実行する（`docs/tests/unit/yolo.md`） |
 | 結合 | vitest + React Testing Library（jsdom） | ClassSelector、AutoCropPanel、CropGallery、CameraMode + Worker モック | Worker・`getUserMedia`・`createImageBitmap`・`OffscreenCanvas` はモックにする。frameId の対応付け、検出エラー後の継続、上限到達での停止、確認ダイアログ、Object URL の解放を確認する |
 | 総合 | Playwright（Chromium） | SCR-01 の一連の流れ | `--use-fake-ui-for-media-stream` `--use-fake-device-for-media-stream` `--use-file-for-fake-video-capture=tests/e2e/fixtures/*.y4m` で偽カメラを使う。クラス選択 → 開始 → ギャラリーに追加 → 個別DL / ZIP（`page.waitForEvent('download')`）→ 削除。カメラ拒否時の表示も確認する。本番ビルド（`npm run preview`）に対して実行する |
 | 手動 | 実機 | スマホ（iOS Safari / Android Chrome）、HF Space 上の動作 | カメラ切替、縦画面の表示、FPS 目標、iframe 内のカメラ権限（4-1 の注意）、ダウンロード動作 |
@@ -1020,6 +1055,7 @@ UI の言語は、既存画面（`Live Camera` / `Upload Image` / `Loading model
 | M-09 離脱警告 | SEQ-07、`useBeforeUnload` |
 | M-10 プライバシー表示 | App ヘッダー、MSG-I01 |
 | E-01 モデル初期化（エラー表示） | SEQ-01、`useDetectorWorker`、worker の `error` |
+| F-12 モデル切り替え | SEQ-01、2-6、ModelSelector、`useDetectorWorker`、`MODELS` |
 | DLG-01〜03 | SEQ-06 / SEQ-07、MSG-C01 / C02 |
 | 3-1 Worker メッセージ | 2-3 `WorkerRequest` / `WorkerResponse`、5-2 |
 | FILE-02〜04 | 2-4 `fileName` / `zip`、4-1 `serve.json` |

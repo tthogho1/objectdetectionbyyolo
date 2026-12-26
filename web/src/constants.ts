@@ -1,6 +1,10 @@
-import type { FacingMode } from './types';
+import type { FacingMode, ModelId } from './types';
 
-export const MODEL_PATH = '/yolov8n.safetensors';
+export const MODELS: Record<ModelId, { label: string; path: string }> = {
+  v8n: { label: 'YOLOv8n', path: '/yolov8n.safetensors' },
+  '11n': { label: 'YOLO11n', path: '/yolo11n.safetensors' },
+};
+export const DEFAULT_MODEL: ModelId = '11n';
 
 /** Long side (px) of the downscaled frame sent to the worker. */
 export const INFERENCE_LONG_SIDE = 640;

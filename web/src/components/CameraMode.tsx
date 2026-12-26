@@ -12,7 +12,7 @@ import { buildFileName } from '../lib/fileName';
 import { logger } from '../lib/logger';
 import { Tracker } from '../lib/tracker';
 import { CAMERA_ERROR_MESSAGES, MESSAGES } from '../messages';
-import type { AutoCropSettings, Detection, PendingFrame } from '../types';
+import type { AutoCropSettings, Detection, ModelId, PendingFrame } from '../types';
 import AutoCropPanel from './AutoCropPanel';
 import BoundingBoxOverlay from './BoundingBoxOverlay';
 import CameraView from './CameraView';
@@ -20,6 +20,8 @@ import CropGallery from './CropGallery';
 import StatusBanner from './StatusBanner';
 
 interface Props {
+  model: ModelId;
+  onInferenceTime?: (ms: number) => void;
   /** Reports the gallery size (used for the mode-switch confirmation, DLG-03). */
   onGalleryCountChange: (count: number) => void;
   /** Switch to Upload Image (offered when the camera is unavailable). */
@@ -33,7 +35,7 @@ const INITIAL_SETTINGS: AutoCropSettings = {
 };
 
 /** SCR-01: live camera detection with auto-crop and gallery. */
-export default function CameraMode({ onGalleryCountChange, onSwitchToImage }: Props) {
+export default function CameraMode({ model, onInferenceTime, onGalleryCountChange, onSwitchToImage }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [tracker] = useState(() => new Tracker());
@@ -55,11 +57,17 @@ export default function CameraMode({ onGalleryCountChange, onSwitchToImage }: Pr
     setSettingsState(next);
   }, []);
 
-  const worker = useDetectorWorker();
+  const worker = useDetectorWorker({ model, onInferenceTime });
   const gallery = useGallery();
   const camera = useCameraStream(videoRef, () => tracker.reset());
 
   const stopAutoCrop = useCallback(() => updateSettings(s => ({ ...s, enabled: false })), [updateSettings]);
+
+  // Boxes and tracks from the previous model must not carry over.
+  useEffect(() => {
+    tracker.reset();
+    setDetections([]);
+  }, [model, tracker]);
 
   // Transient crop-failure warning (MSG-W02).
   useEffect(() => {

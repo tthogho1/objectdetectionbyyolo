@@ -7,9 +7,9 @@ sdk: docker
 app_port: 7860
 ---
 
-# YOLOv8 WASM Object Detection
+# YOLO WASM Object Detection
 
-This project demonstrates real-time object detection using YOLOv8n running in the browser via WebAssembly (Rust + Candle).
+This project demonstrates real-time object detection using YOLOv8n or YOLO11n running in the browser via WebAssembly (Rust + Candle). Pick the model from the dropdown at the top of the page; the time per inference is shown next to it.
 
 ## Prerequisites
 
@@ -19,7 +19,13 @@ This project demonstrates real-time object detection using YOLOv8n running in th
 
 ## Setup
 
-1.  **Download the Model**
+1.  **Get the Models**
+    Both weight files are stored with Git LFS (`git lfs pull`). To recreate them, follow the steps below.
+
+    YOLO11n is converted from the Ultralytics checkpoint:
+
+    `uv run scripts/convert_yolo11.py`
+
     Download yolov8n.safetensors from Hugging Face and place it in web/public/.
 
     You can download it from: https://huggingface.co/lmz/candle-yolo-v8/resolve/main/yolov8n.safetensors
@@ -56,10 +62,11 @@ npm run dev
 
 ## Project Structure
 
-- ust/: Rust source code for WASM module (YOLOv8 inference using Candle)
+- ust/: Rust source code for WASM module (YOLOv8 / YOLO11 inference using Candle)
 - web/: React application (Vite) for UI and camera handling
 
 ## Notes
 
 - The first load might take a few seconds to download and initialize the WASM module and model.
+- The YOLO11n weights come from Ultralytics and are licensed under AGPL-3.0.
 - Ensure your browser supports WebAssembly and has access to the camera.

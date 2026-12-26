@@ -1,5 +1,5 @@
 /**
- * COCO-80 class names. Copy of COCO_CLASSES in rust/src/yolo.rs —
+ * COCO-80 class names. Copy of COCO_CLASSES in rust/src/yolo/image_ops.rs —
  * keep the same order and spelling.
  */
 export const COCO_CLASSES: readonly string[] = [
