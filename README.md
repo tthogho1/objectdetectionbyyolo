@@ -60,6 +60,16 @@ npm run dev
 5.  **Open in Browser**
     Open http://localhost:5173 (or the URL shown in the terminal).
 
+## Deploy to Vercel
+
+Every push to `main` is tested, built and deployed by `.github/workflows/deploy-vercel.yml`. One-time setup:
+
+1. Run `npx vercel link` in the repository root and create a project. Do not connect it to the Git repository, or Vercel will also start its own builds, which are not set up for this project.
+2. Create a token at https://vercel.com/account/tokens.
+3. Add three repository secrets on GitHub (Settings > Secrets and variables > Actions): `VERCEL_TOKEN`, and `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` from `orgId` and `projectId` in `.vercel/project.json`.
+
+Response headers are set in `web/public/vercel.json`. Keep them the same as in `web/public/serve.json`, which the Hugging Face Space uses.
+
 ## Project Structure
 
 - ust/: Rust source code for WASM module (YOLOv8 / YOLO11 inference using Candle)
