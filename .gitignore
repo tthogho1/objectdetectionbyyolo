@@ -18,3 +18,7 @@ Thumbs.db
 
 # Test reports
 web/tests/reports/
+
+# Claude Code
+CLAUDE.md
+.claude/
