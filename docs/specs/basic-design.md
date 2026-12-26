@@ -1,10 +1,11 @@
 # 基本設計書：カメラ検出オブジェクトの自動クロップ機能
 
 - 作成日: 2026-12-04
-- 対象: objectdetectionbyyolo（YOLOv8n × Rust/Candle → WebAssembly × React）
+- 対象: objectdetectionbyyolo（YOLOv8n / YOLO11n × Rust/Candle → WebAssembly × React）
 - 入力資料: `docs/specs/requirements-definition.md`（承認済み）
 - ステータス: 承認済み（2026-12-04）
 - 更新: 2026-12-05 実装結果を反映（`changes/20261205-auto-crop/`）
+- 更新: 2026-12-26 YOLO11n の追加とモデル切り替えを反映（`changes/20261226-yolo11-model-switch/`）
 
 ---
 
@@ -12,7 +13,7 @@
 
 既存の「ブラウザ内リアルタイム物体検出アプリ」の Live Camera モードに、**指定クラスの自動クロップ・ギャラリー・ダウンロード**を追加する。
 
-- 推論は今までどおり Web Worker 上の Rust/WASM（YOLOv8n）で行う。**Rust/WASM 側は変更しない**
+- 推論は今までどおり Web Worker 上の Rust/WASM（YOLO11n / YOLOv8n）で行う。自動クロップの追加では Rust/WASM の推論処理は変更していない。モデル切り替え（F-12）で推論部を分割し、YOLO11n を追加した
 - 追加する処理（対象クラスの絞り込み・しきい値判定・新規出現の判定・切り抜き・JPEG 化・ZIP 作成・ダウンロード）は、すべて**メインスレッドの TypeScript**で実装する
 - サーバーは静的ファイルを配信するだけ。画像は一切サーバーへ送らない
 
@@ -20,7 +21,7 @@
 
 | 方針 | 内容 | 根拠（要件） |
 | --- | --- | --- |
-| Rust/WASM は変更しない | しきい値の絞り込みは TS 側で行う。Rust 側の conf 0.25 はそのまま「下限」として使う（UI のしきい値の下限も 0.25） | F-04、変更範囲の最小化 |
+| 自動クロップでは Rust/WASM の推論処理を変更しない | しきい値の絞り込みは TS 側で行う。Rust 側の conf 0.25 はそのまま「下限」として使う（UI のしきい値の下限も 0.25） | F-04、変更範囲の最小化 |
 | 判定ロジックは純粋関数にする | トラッキング・ファイル名生成・座標変換は React に依存しない関数にし、vitest で単体テストできるようにする | テスト方針（1-5） |
 | 同じフレームから切り抜く | 推論に送るフレームと同時に、元解像度の `ImageBitmap` を保持し、検出結果と `frameId` で対応付ける | 4-3 (2) |
 | 画像はメモリだけに持つ | クロップ画像は `Blob`（JPEG）で持ち、ストレージには書かない | 4-4、5-3-2 |
@@ -37,7 +38,7 @@ graph TB
   subgraph Host[HF Space / Docker :7860（静的配信のみ）]
     Static[React ビルド成果物<br/>index.html / JS（fflate 同梱）/ CSS]
     Wasm[WASM モジュール<br/>yolo_wasm_bg.wasm]
-    Model[モデル重み<br/>yolov8n.safetensors 約6.4MB]
+    Model[モデル重み<br/>yolo11n.safetensors 約5.3MB（初期値）<br/>yolov8n.safetensors 約6.4MB]
   end
 
   subgraph Browser[利用者のブラウザ]
@@ -66,7 +67,7 @@ graph TB
 | フロントエンド | React | 18.x | UI・カメラ制御・自動クロップ・ギャラリー | 変更 |
 | ビルドツール | Vite（vite-plugin-wasm / vite-plugin-top-level-await） | 5.x | バンドル・開発サーバー | なし |
 | ZIP 作成 | fflate | 0.8.x | ギャラリーを ZIP にまとめる（無圧縮 store） | **追加** |
-| 推論エンジン | Rust + Candle | Rust stable | YOLOv8n の前処理・推論・NMS | なし |
+| 推論エンジン | Rust + Candle | Rust stable | YOLO11n / YOLOv8n の前処理・推論・NMS | 変更（YOLO11n を追加） |
 | WASM ブリッジ | wasm-bindgen / wasm-pack / serde-wasm-bindgen | — | Rust 関数の公開 | なし |
 | 並列実行 | Web Worker（module worker） | — | 推論を UI から分離する | 変更（エラー通知・frameId を追加） |
 | 配信 | Docker + `serve`（HF Space, Docker SDK） | — | 静的配信（7860） | 変更（`serve.json` でセキュリティヘッダーを付ける） |
@@ -111,7 +112,7 @@ graph LR
 | --- | --- | --- |
 | 言語 | TypeScript 5 / Rust stable | |
 | フロントエンド | React 18 + Vite 5 | 状態管理は React 標準（`useReducer` / `useState` / カスタムフック）。追加の状態管理ライブラリは使わない |
-| 推論 | Candle（Rust）→ WebAssembly（wasm-pack `--target web`） | 出力先 `web/pkg`。今回は変更しない |
+| 推論 | Candle（Rust）→ WebAssembly（wasm-pack `--target web`） | 出力先 `web/pkg` |
 | ZIP 作成 | fflate 0.8.x | `zipSync` + `level: 0`（JPEG は圧縮済みのため store） |
 | データストア | なし（メモリ上だけ） | localStorage / IndexedDB / Cookie は使わない |
 | 単体テスト（推論側） | cargo-test | 既存 Rust の前処理・NMS・デコード（今回は回帰確認のみ） |
@@ -166,8 +167,9 @@ flowchart LR
 
 ```
 ┌───────────────────────────────────────────────────────────────┐
-│ YOLOv8 WASM Object Detection    🔒 画像は端末内で処理され送信されません │
+│ YOLO WASM Object Detection      🔒 画像は端末内で処理され送信されません │
 │ [Live Camera] [Upload Image]                                  │
+│ Model [YOLO11n ▼]  Inference: 332 ms                          │
 ├──────────────────────────────┬────────────────────────────────┤
 │                              │ 状態: ● 収集中（12 FPS）           │
 │      カメラ映像               │ [■ 自動クロップ停止]  [⟲ カメラ切替] │
@@ -188,6 +190,8 @@ flowchart LR
 | 項目名 | 種別 | 説明 | 入力チェック・制約 |
 | --- | --- | --- | --- |
 | プライバシー表示 | テキスト | 「画像はすべてお使いの端末内で処理され、送信されません」。全モードのヘッダーに出す | — |
+| モデル選択 | select | YOLO11n（初期値）/ YOLOv8n。全モードのヘッダーに出す（F-12） | 選択肢のみ |
+| 推論時間 | テキスト | 直近の推論にかかった時間（ms）。モデル・モードの切り替え直後は「–」 | — |
 | カメラ映像 | video | 選択中カメラの映像。`object-fit: contain` で表示し、コンテナの縦横比を映像に合わせる（ボックスとずれないようにするため） | — |
 | 検出ボックス | オーバーレイ | 全クラスのボックスを表示する（要件 4-3 (4)）。対象クラスでしきい値以上のものは**色を変えて強調**する | — |
 | 状態表示 | テキスト | `モデル読み込み中…` / `停止中` / `● 収集中` / `上限に達しました` / エラー文 | — |
@@ -215,6 +219,7 @@ flowchart LR
 | 自動クロップ開始 | 開始ボタン | トラッカーをリセットし、状態を「収集中」にする（要件 4-3 (1)：映っている物体は新規扱い） |
 | 自動クロップ停止 | 停止ボタン / 上限到達 / カメラエラー | 状態を「停止中」にし、保持フレームを解放する |
 | 対象クラス・しきい値の変更 | チェック / スライダー | すぐに反映する。トラッカーはリセットしない（ただし、選択から外したクラスの追跡は次のフレームで消える） |
+| モデル切替 | モデル選択 | Worker を終了して作り直し、選んだモデルで `init` を送る。ボックスと追跡をリセットする。ギャラリー・設定・自動クロップの ON/OFF はそのまま |
 | カメラ切替 | 切替ボタン | 今のストリームのトラックをすべて `stop()` → `facingMode` を反転して再取得 → トラッカーをリセットする。自動クロップの ON/OFF はそのまま |
 | ギャラリー追加 | 切り抜き完了 | 新しい順の先頭に追加する。追加後に 200 枚に達したら自動クロップを停止し、上限通知を出す |
 | 個別削除 | ✕ ボタン | Object URL を `revokeObjectURL` してから一覧から外す。上限通知が出ていて 200 枚未満になったら通知を消す（再開は利用者が開始ボタンで行う） |
@@ -226,7 +231,7 @@ flowchart LR
 
 #### SCR-02: 画像検出画面
 
-変更しない。ヘッダーのプライバシー表示（M-10）だけが共通で表示される。
+ヘッダーのプライバシー表示（M-10）とモデル選択（F-12）が共通で表示される。モデルを切り替えると、表示中の画像を自動で検出し直す。検出ボックスは画像と同じ大きさの要素の中に描き、画像の幅にかかわらず位置を合わせる。
 
 ---
 
@@ -238,19 +243,19 @@ flowchart LR
 
 | 方向 | type | ペイロード | 概要 | 変更 |
 | --- | --- | --- | --- | --- |
-| Main → Worker | `init` | `{ modelPath: string }` | WASM 初期化とモデル読み込み | なし |
+| Main → Worker | `init` | `{ modelPath: string, modelType: ModelId }` | WASM 初期化とモデル読み込み | **modelType を追加**（F-12） |
 | Worker → Main | `ready` | — | 推論できるようになった | なし |
 | Main → Worker | `detect` | `{ frameId: number, imageData: Uint8Array, width: number, height: number }`（buffer は transfer） | 1フレームの検出要求 | **frameId を追加**（省略可。SCR-02 は送らない） |
-| Worker → Main | `detections` | `{ frameId?: number, detections: Detection[] }` | 検出結果。受け取った frameId をそのまま返す | **frameId を追加** |
+| Worker → Main | `detections` | `{ frameId?: number, detections: Detection[], inferenceMs?: number }` | 検出結果。受け取った frameId をそのまま返す | **frameId、inferenceMs（推論時間）を追加** |
 | Worker → Main | `error` | `{ phase: 'init' \| 'detect', message: string, frameId?: number }` | 初期化・検出の失敗通知（今は console 出力だけなので、画面に出せるようにする） | **追加** |
 
 - `detect` が失敗したときも `error` を返す。メインスレッドはそれを受けて次のフレームを送る（今は失敗するとループが止まるので、それを直す）
 
-### 3-2. WASM 公開関数（変更なし）
+### 3-2. WASM 公開関数
 
 | 関数 | シグネチャ | 概要 |
 | --- | --- | --- |
-| `init` | `init(modelPath: string): Promise<void>` | 重みを `fetch` してモデルを作る |
+| `init` | `init(modelPath: string, modelType: string): Promise<void>` | 重みを `fetch` してモデルを作る。`modelType` は `'v8n'` / `'11n'`。HTTP エラーや未知の種類は失敗にする |
 | `detect` | `detect(imageData: Uint8Array, width: number, height: number): Detection[]` | RGBA を推論する（conf 0.25 / IoU 0.45 固定） |
 
 **Detection 型**（Rust `lib.rs` と `web/src/types.ts` は必ず一致させる。変更なし）
@@ -290,7 +295,7 @@ flowchart LR
 
 | ID | 名称 | 出力トリガー | フォーマット | 概要 |
 | --- | --- | --- | --- | --- |
-| FILE-01 | モデル重み（入力） | 初期化時に読み込む | safetensors | 既存。`web/public/yolov8n.safetensors`（Git LFS） |
+| FILE-01 | モデル重み（入力） | 初期化時に読み込む | safetensors | `web/public/yolo11n.safetensors`、`web/public/yolov8n.safetensors`（Git LFS） |
 | FILE-02 | クロップ画像 | 個別ダウンロード（F-07） | JPEG（品質 0.92） | 1物体の切り抜き画像 |
 | FILE-03 | クロップ画像 ZIP | ZIP 一括ダウンロード（F-08） | ZIP（無圧縮 store） | ギャラリーの全画像 |
 | FILE-04 | 配信ヘッダー設定（内部） | デプロイ時 | JSON（`serve.json`） | 本番の COOP/COEP などのヘッダー |
@@ -424,7 +429,7 @@ erDiagram
 | threshold | number | 0.50 | 0.25〜0.95、0.05刻み |
 | facingMode | 'environment' \| 'user' | 'environment' | 使用中のカメラ |
 
-- COCO-80 のクラス名一覧は、TS 側に定数 `COCO_CLASSES` として持つ（クラス選択 UI のため）。**Rust `yolo.rs` のラベル表と同じ順序・表記にする**（例: `cell phone`、`hair drier`）
+- COCO-80 のクラス名一覧は、TS 側に定数 `COCO_CLASSES` として持つ（クラス選択 UI のため）。**Rust `yolo/image_ops.rs` のラベル表と同じ順序・表記にする**（例: `cell phone`、`hair drier`）
 
 ---
 
@@ -438,7 +443,7 @@ erDiagram
 | 自動クロップによる FPS 低下 20% 以内 | 自動クロップが OFF のときは `ImageBitmap` を作らない。切り抜きと JPEG 化（`canvas.toBlob`）は非同期で行い、次フレームの送信を待たせない。トラッカーは O(検出数×追跡数) で十分軽い |
 | 判定からギャラリー表示まで 0.5 秒以内 | 新規出現があったフレームだけ切り抜く。JPEG 化はブラウザのネイティブエンコーダを使う |
 | ZIP 200 枚 10 秒以内 | 無圧縮（store）で作る。作成中はボタンを無効にして二重実行を防ぐ |
-| 初回表示 10 秒以内 | 既存のまま（モデル約 6.4MB）。準備中は「モデル読み込み中…」を出す |
+| 初回表示 10 秒以内 | 初期モデルは約 5.3MB（YOLO11n）。選んだモデルだけを取得する。準備中は「モデル読み込み中…」を出す |
 | メモリ | ギャラリーの上限 200 件。削除時とアンマウント時に Object URL を解放する。使い終わった `ImageBitmap` はすぐ `close()` する。古い frameId のフレームは破棄する |
 
 ### 7-2. 可用性
@@ -496,4 +501,4 @@ erDiagram
 - 推論用キャンバスのサイズを映像の縦横比に合わせると、Rust 側で 640×640 に引き伸ばす比率が変わる。検出精度への影響を実機（スマホ縦画面）で確認する
 - 前面カメラのプレビューを左右反転するか（今回は**反転しない**。反転するとボックスと切り抜きの対応が分かりにくくなるため）
 - Playwright で偽カメラ映像（y4m/mjpeg）を使い、指定クラスが映る動画素材を用意する
-- 既存の `ImageDetector.tsx` が `onDetections` を依存に持つため、Worker が作り直されることがある（既存の問題）。共通化するときに直す
+- 既存の `ImageDetector.tsx` が `onDetections` を依存に持つため、Worker が作り直されることがあった。`useDetectorWorker` への共通化で解消した（2026-12-26）

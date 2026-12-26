@@ -47,6 +47,30 @@
   cursor: default;
 }
 
+.model-selector {
+  margin-bottom: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  justify-content: center;
+}
+
+.model-selector select {
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid #ccc;
+  background: #fff;
+  color: #213547;
+  font: inherit;
+}
+
+.inference-time {
+  min-width: 9.5rem;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
 .image-wrapper {
   width: 100%;
   max-width: 640px;
@@ -54,6 +78,19 @@
   background-color: #000;
   border-radius: 8px;
   overflow: hidden;
+}
+
+/* Shrinks to the image so percentage-positioned boxes line up with it. */
+.image-frame {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+.image-frame img {
+  display: block;
+  max-width: 100%;
 }
 
 .image-detector input[type='file'] {

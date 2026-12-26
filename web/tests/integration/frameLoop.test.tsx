@@ -2,7 +2,7 @@
 // 結合テスト: フロー1 フレームループと自動クロップ（IT-LOOP-001〜019）
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { MODEL_PATH } from '../../src/constants';
+import { DEFAULT_MODEL, MODELS } from '../../src/constants';
 import { cropToJpeg } from '../../src/lib/crop';
 import { MESSAGES } from '../../src/messages';
 import {
@@ -429,7 +429,8 @@ describe('フレームループと自動クロップ', () => {
       expect(screen.getAllByText(MESSAGES.I02).length).toBeGreaterThan(0);
       expect(startButton()).toBeDisabled();
       expect(w.posted[0].msg.type).toBe('init');
-      expect(w.posted[0].msg.modelPath).toBe(MODEL_PATH);
+      expect(w.posted[0].msg.modelPath).toBe(MODELS[DEFAULT_MODEL].path);
+      expect(w.posted[0].msg.modelType).toBe(DEFAULT_MODEL);
 
       await respond({ type: 'error', phase: 'init', message: 'fetch failed' });
       expect(screen.getByText(MESSAGES.E01)).toBeInTheDocument();

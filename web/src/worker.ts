@@ -17,7 +17,7 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
   if (msg.type === 'init') {
     try {
       await initWasm();
-      await initYolo(msg.modelPath);
+      await initYolo(msg.modelPath, msg.modelType);
       wasmReady = true;
       reply({ type: 'ready' });
     } catch (error) {
@@ -34,8 +34,9 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       return;
     }
     try {
+      const start = performance.now();
       const detections = detect(imageData, width, height) as Detection[];
-      reply({ type: 'detections', frameId, detections });
+      reply({ type: 'detections', frameId, detections, inferenceMs: performance.now() - start });
     } catch (error) {
       reply({ type: 'error', phase: 'detect', message: toMessage(error), frameId });
     }

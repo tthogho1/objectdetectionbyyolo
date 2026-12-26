@@ -4,6 +4,7 @@
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { vi, type Mock } from 'vitest';
+import { DEFAULT_MODEL } from '../../src/constants';
 import CameraMode from '../../src/components/CameraMode';
 import { cropToJpeg } from '../../src/lib/crop';
 import type { Detection, GalleryItem } from '../../src/types';
@@ -58,7 +59,7 @@ interface Env {
   cancelAnimationFrame: Mock;
   createImageBitmap: Mock;
   bitmaps: FakeBitmap[];
-  ctx: { drawImage: Mock; getImageData: Mock };
+  ctx: { clearRect: Mock; drawImage: Mock; getImageData: Mock };
   video: { readyState: number; width: number; height: number };
   camera: {
     getUserMedia: Mock;
@@ -121,6 +122,7 @@ export function installEnv(opts: { fakeTimeouts?: boolean; videoInputs?: number 
   vi.stubGlobal('createImageBitmap', createImageBitmap);
 
   const ctx = {
+    clearRect: vi.fn(),
     drawImage: vi.fn(),
     getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) })),
   };
@@ -254,7 +256,7 @@ export const ready = () => respond({ type: 'ready' });
 export async function mountCameraMode(opts: { strict?: boolean; ready?: boolean } = {}) {
   const onGalleryCountChange = vi.fn();
   const onSwitchToImage = vi.fn();
-  const ui = <CameraMode onGalleryCountChange={onGalleryCountChange} onSwitchToImage={onSwitchToImage} />;
+  const ui = <CameraMode model={DEFAULT_MODEL} onGalleryCountChange={onGalleryCountChange} onSwitchToImage={onSwitchToImage} />;
   const view = render(opts.strict ? <StrictMode>{ui}</StrictMode> : ui);
   await act(async () => {
     await flush();

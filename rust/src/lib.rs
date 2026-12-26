@@ -9,7 +9,7 @@ mod yolo;
 pub use tracker::Tracker;
 
 thread_local! {
-    static MODEL: RefCell<Option<yolo::YoloV8>> = RefCell::new(None);
+    static MODEL: RefCell<Option<yolo::Model>> = RefCell::new(None);
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -19,8 +19,10 @@ pub struct Detection {
     pub confidence: f32,
 }
 
+/// Fetch the weights at `model_path` and make them the active model.
+/// `model_type` is `"v8n"` or `"11n"`.
 #[wasm_bindgen]
-pub async fn init(model_path: &str) -> Result<(), JsValue> {
+pub async fn init(model_path: &str, model_type: &str) -> Result<(), JsValue> {
     console_error_panic_hook::set_once();
     web_sys::console::log_1(&JsValue::from_str(&format!("[init] model_path: {}", model_path)));
     web_sys::console::log_1(&JsValue::from_str("[init] Fetching model..."));
@@ -38,11 +40,14 @@ pub async fn init(model_path: &str) -> Result<(), JsValue> {
 
     web_sys::console::log_1(&JsValue::from_str("[init] Model fetched, reading array buffer..."));
     let resp: web_sys::Response = resp_value.dyn_into()?;
+    if !resp.ok() {
+        return Err(JsValue::from_str(&format!("Failed to fetch {}: HTTP {}", model_path, resp.status())));
+    }
     let data = wasm_bindgen_futures::JsFuture::from(resp.array_buffer()?).await?;
     let bytes = js_sys::Uint8Array::new(&data).to_vec();
 
     web_sys::console::log_1(&JsValue::from_str("[init] Loading model..."));
-    let model = yolo::YoloV8::load(&bytes)
+    let model = yolo::Model::load(model_type, &bytes)
         .map_err(|e| {
             web_sys::console::log_1(&JsValue::from_str(&format!("[init:Err] model load failed: {}", e)));
             JsValue::from_str(&e.to_string())

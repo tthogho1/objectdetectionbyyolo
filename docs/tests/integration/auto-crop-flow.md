@@ -36,7 +36,7 @@
 - vitest: `web/vitest.config.ts`（jsdom）。テストコードは `web/tests/` 配下。ZIP の中身確認など `Blob.arrayBuffer` が必要なものは Node 環境（`// @vitest-environment node`）を使う。
 - Worker フェイクは `detect` を受けたとき、テストが `respond({type:'detections', frameId, detections})` / `respond({type:'error', phase:'detect', frameId, message})` を任意のタイミングで返せる構造とする。
 - `requestAnimationFrame` は手動で1コマずつ進められるフェイクに差し替える。非同期の完了待ちは `await` による Promise の解決待ち（`act` + `findBy*` / `waitFor`）とし、固定 sleep は使わない。
-- playwright: Chromium + `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-video-capture=tests/e2e/fixtures/<素材>.y4m`。事前に `wasm-pack build` 済み、`web/public/yolov8n.safetensors` が実ファイル（LFS ポインタでない）であること。
+- playwright: Chromium + `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-video-capture=tests/e2e/fixtures/<素材>.y4m`。事前に `wasm-pack build` 済み、`web/public/yolo11n.safetensors`（初期モデル）と `web/public/yolov8n.safetensors` が実ファイル（LFS ポインタでない）であること。
 - 各テストは独立して実行でき、ストレージ（localStorage 等）を使わないため後始末は不要。モックは `afterEach` で復元する。
 
 ## 4. テストデータ方針
@@ -744,7 +744,7 @@ Worker が `error`（phase=init）を返したとき、MSG-E01 が表示され�
 - 手順2: 「Loading model…」（MSG-I02）が表示され、開始ボタンが無効であること
 - 手順3: MSG-E01 が表示され、状態表示がエラーになること
 - 手順4: 開始ボタンが無効のままで、`detect` が一度も送信されないこと
-- `init` メッセージに `modelPath` が含まれること
+- `init` メッセージに、初期モデルの `modelPath` と `modelType` が含まれること
 - ERROR ログが出ること
 
 ### 備考
