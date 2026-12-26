@@ -31,16 +31,19 @@ const ImageDetector: React.FC<Props> = ({ model, onInferenceTime, onDetections, 
   const imageRef = useRef<HTMLImageElement | null>(null);
   /** Last image that was selected, loaded or not. */
   const latestImageRef = useRef<HTMLImageElement | null>(null);
+  /** Id of the only request whose response is still wanted. */
+  const requestIdRef = useRef(0);
 
   // Assigned during render so the handlers always see the current props.
   handlersRef.current = {
-    onDetections: (_frameId, detections) => {
+    onDetections: (frameId, detections) => {
+      if (frameId !== requestIdRef.current) return; // the image has been replaced
       setBusy(false);
-      if (!imageRef.current) return; // result of an image that has been replaced
       setError(null);
       onDetections(detections);
     },
-    onDetectError: () => {
+    onDetectError: frameId => {
+      if (frameId !== requestIdRef.current) return;
       setBusy(false);
       setError(MESSAGES.E07);
     },
@@ -63,6 +66,7 @@ const ImageDetector: React.FC<Props> = ({ model, onInferenceTime, onDetections, 
       setBusy(true);
       detect({
         type: 'detect',
+        frameId: ++requestIdRef.current,
         imageData: new Uint8Array(imageData.data.buffer),
         width: canvas.width,
         height: canvas.height,
@@ -83,7 +87,9 @@ const ImageDetector: React.FC<Props> = ({ model, onInferenceTime, onDetections, 
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      // Forget the previous image now: the new one may fail to decode.
+      // Forget the previous image and its pending result now: the new one may fail to decode.
+      requestIdRef.current += 1;
+      setBusy(false);
       setError(null);
       imageRef.current = null;
       onImageLoaded(null);

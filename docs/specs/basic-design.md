@@ -245,7 +245,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | Main → Worker | `init` | `{ modelPath: string, modelType: ModelId }` | WASM 初期化とモデル読み込み | **modelType を追加**（F-12） |
 | Worker → Main | `ready` | — | 推論できるようになった | なし |
-| Main → Worker | `detect` | `{ frameId: number, imageData: Uint8Array, width: number, height: number }`（buffer は transfer） | 1フレームの検出要求 | **frameId を追加**（省略可。SCR-02 は送らない） |
+| Main → Worker | `detect` | `{ frameId: number, imageData: Uint8Array, width: number, height: number }`（buffer は transfer） | 1フレームの検出要求 | **frameId を追加**（省略可） |
 | Worker → Main | `detections` | `{ frameId?: number, detections: Detection[], inferenceMs?: number }` | 検出結果。受け取った frameId をそのまま返す | **frameId、inferenceMs（推論時間）を追加** |
 | Worker → Main | `error` | `{ phase: 'init' \| 'detect', message: string, frameId?: number }` | 初期化・検出の失敗通知（今は console 出力だけなので、画面に出せるようにする） | **追加** |
 
@@ -498,7 +498,7 @@ erDiagram
 ## 9. 詳細設計への申し送り
 
 - `Camera.tsx` を分割する（カメラ制御フック / フレームループ / 表示）。`App.tsx` にあるボックス表示を独立したコンポーネントにし、強調表示に対応させる
-- 推論用キャンバスのサイズを映像の縦横比に合わせると、Rust 側で 640×640 に引き伸ばす比率が変わる。検出精度への影響を実機（スマホ縦画面）で確認する
+- 推論用キャンバスのサイズを映像の縦横比に合わせると、Rust 側のモデル入力の形（長辺 640、短辺は 32 の倍数）も変わる。検出精度への影響を実機（スマホ縦画面）で確認する
 - 前面カメラのプレビューを左右反転するか（今回は**反転しない**。反転するとボックスと切り抜きの対応が分かりにくくなるため）
 - Playwright で偽カメラ映像（y4m/mjpeg）を使い、指定クラスが映る動画素材を用意する
 - 既存の `ImageDetector.tsx` が `onDetections` を依存に持つため、Worker が作り直されることがあった。`useDetectorWorker` への共通化で解消した（2026-12-26）

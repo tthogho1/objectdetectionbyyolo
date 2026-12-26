@@ -414,7 +414,7 @@ classDiagram
 | vite-env | `web/src/vite-env.d.ts` | `import.meta.env` の型（`vite/client`） | — | 新規 |
 | types | `web/src/types.ts` | `Detection`、Worker メッセージ型、`GalleryItem` など | — | 変更 |
 | worker | `web/src/worker.ts` | frameId の受け渡し、`error` 応答 | web/pkg/yolo_wasm | 変更 |
-| ImageDetector | `web/src/ImageDetector.tsx` | 既存。`error` 受信で `busy` を解除し、phase=init なら MSG-E01、detect なら MSG-E07 を出す。検出成功時と新しいファイル選択時にエラー表示を消す。Worker 処理は `useDetectorWorker` を使う。モデル切り替え後、準備ができたら表示中の画像を検出し直す。`children`（BoundingBoxOverlay）は `.image-frame` の中で画像に重ねる | useDetectorWorker | 変更（軽微） |
+| ImageDetector | `web/src/ImageDetector.tsx` | 既存。`error` 受信で `busy` を解除し、phase=init なら MSG-E01、detect なら MSG-E07 を出す。検出成功時と新しいファイル選択時にエラー表示を消す。Worker 処理は `useDetectorWorker` を使う。モデル切り替え後、準備ができたら表示中の画像を検出し直す。要求ごとに frameId を付け、検出中に別の画像が選ばれたら前の画像の応答を無視する。`children`（BoundingBoxOverlay）は `.image-frame` の中で画像に重ねる | useDetectorWorker | 変更（軽微） |
 | DetectionCrops | `web/src/DetectionCrops.tsx` | 既存のまま | — | なし |
 | Camera | `web/src/Camera.tsx` | **削除**（CameraMode / CameraView / useFrameLoop に分ける） | — | 削除 |
 
@@ -701,11 +701,13 @@ App
 | `mod.rs` | `Model`（`V8` / `V11`）。`Model::load(model_type, weights)` と `detect` |
 | `blocks.rs` | 共通部品（ConvBlock、Bottleneck、C2f、SPPF、深さ方向畳み込み） |
 | `head.rs` | 検出ヘッド（DFL、アンカー、ボックスへの変換）。クラス分岐の構成だけがモデルで違う |
-| `image_ops.rs` | レターボックス、しきい値判定、NMS、`COCO_CLASSES` |
+| `image_ops.rs` | レターボックス（長辺 640、短辺は 32 の倍数まで余白を足す）、しきい値判定、NMS、`COCO_CLASSES` |
 | `v8.rs` / `v11.rs` | 各モデルの層の定義 |
 
 - バッチ正規化はロード時に畳み込みへ統合し、推論時の計算を減らす
 - 深さ方向畳み込みは専用の実装を使う。Candle の CPU 版 `conv2d` はグループごとに別々の畳み込みを行うため、チャンネル数だけ繰り返すと遅い
+- 入力は正方形にせず、余白を最大ストライド 32 の倍数までに抑える。余白も計算量に含まれるため、16:9 の映像を 640×640 にすると約 4 割が無駄になる
+- SiLU は専用の近似計算を使う。Candle の実装は 1 要素ずつ `expf` を呼ぶため、推論時間の約 2 割を占めていた
 - SPPF の最大値プーリングは端の値を繰り返して余白を埋める。ゼロで埋めると負の値より大きくなり、Ultralytics の出力とずれる
 
 ---

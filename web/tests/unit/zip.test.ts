@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { unzipSync } from 'fflate';
 import { buildZip } from '../../src/lib/zip';
 import { GALLERY_LIMIT } from '../../src/constants';
@@ -20,6 +20,8 @@ const item = (id: string, fileName: string, bytes: ArrayLike<number>, capturedAt
 const unzip = async (blob: Blob) => unzipSync(new Uint8Array(await blob.arrayBuffer()));
 
 describe('buildZip', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it('UT-ZIP-001 1 件の ZIP を作り中身が一致', async () => {
     const files = await unzip(await buildZip([item('1', 'a.jpg', [1, 2, 3, 4])]));
     expect(Object.keys(files)).toEqual(['a.jpg']);
@@ -109,5 +111,18 @@ describe('buildZip', () => {
     ]);
     await expect(buildZip(items)).resolves.toBeInstanceOf(Blob);
     expect(items.map(i => i.fileName)).toEqual(['a.jpg', 'a.jpg']);
+  });
+
+  it('UT-ZIP-012 更新日時がローカル時刻で格納される（日付またぎ）', async () => {
+    vi.stubEnv('TZ', 'Asia/Tokyo');
+    const capturedAt = Date.UTC(2026, 11, 26, 21, 30, 12); // 2026-12-27 06:30:12 JST
+    expect(new Date(capturedAt).getTimezoneOffset()).toBe(-540);
+    const blob = await buildZip([item('1', 'a.jpg', [1], capturedAt)]);
+    // DOS date/time of the first local file header.
+    const view = new DataView(await blob.arrayBuffer());
+    const time = view.getUint16(10, true);
+    const date = view.getUint16(12, true);
+    expect([(date >> 9) + 1980, (date >> 5) & 15, date & 31]).toEqual([2026, 12, 27]);
+    expect([time >> 11, (time >> 5) & 63, (time & 31) * 2]).toEqual([6, 30, 12]);
   });
 });

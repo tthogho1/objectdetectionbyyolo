@@ -26,6 +26,7 @@
 | IT-MODEL-007 | ImageDetector | 非同期 | 画像: モデル読み込み中に画像の準備ができたら、ready の後に1回だけ検出する |
 | IT-MODEL-008 | ImageDetector、App | 障害時の挙動 | 画像: 開けない画像を選ぶと前の結果を消し、切り替えても再検出しない |
 | IT-MODEL-009 | ImageDetector、useDetectorWorker | 障害時の挙動 | 画像: 検出失敗が続いても、モデルの読み込み失敗とは扱わない |
+| IT-MODEL-010 | ImageDetector | 非同期 | 画像: 検出中に別の画像を選ぶと、前の画像の結果とエラーを無視する |
 
 ## 4. テストケース詳細
 
@@ -115,7 +116,17 @@
 - 対象: ImageDetector、useDetectorWorker
 - 観点: 障害時の挙動
 - 前提: 画像モード
-- 手順: 検出エラーを `DETECT_ERROR_LIMIT` + 1 回返す
+- 手順: 画像を選び直しながら、検出エラーを `DETECT_ERROR_LIMIT` + 1 回返す
 - 期待結果:
   - MSG-E07 だけが表示され、MSG-E01 は出ない
   - ファイルを選べる
+
+### IT-MODEL-010: 画像: 検出中に別の画像を選ぶと、前の画像の結果とエラーを無視する
+
+- 対象: ImageDetector
+- 観点: 非同期
+- 前提: 画像 A の検出中
+- 手順: 画像 B を選び、A の結果、A のエラー、B の結果の順に返す
+- 期待結果:
+  - A の結果とエラーは表示されず、「Detecting…」のまま
+  - B の結果だけが表示される

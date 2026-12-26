@@ -7,11 +7,11 @@
 ## 1. テスト方針
 
 - jsdom の `Blob` は `arrayBuffer()` を持たないため、node 環境で実行する（設計書 7）。
-- 外部依存のモックは使わない（UT-ZIP-012 の WASM 読み込みを除く）。`fflate` の `unzipSync` で戻り値の Blob の中身（ファイル名・バイト列・並び）を確認する。`dedupeFileNames` は実物を使う（別仕様で検証済み）。
+- 外部依存のモックは使わない。`fflate` の `unzipSync` で戻り値の Blob の中身（ファイル名・バイト列・並び）を確認する。`dedupeFileNames` は実物を使う（別仕様で検証済み）。
 - `GalleryItem` はファクトリ `item(id, fileName, bytes, capturedAt)` で作る。`objectUrl` は使われないのでダミー文字列、`blob` は `new Blob([bytes])`。
 - `capturedAt` には現実の時刻（epoch ms、例: `1_700_000_000_000` = 2023-11-14）を使う。ZIP の更新時刻は 1980〜2099 年の範囲しか表せず（fflate の制約）、範囲外は `buildZip` が例外になるため。実際のアプリでは `capturedAt` は `Date.now()` なので範囲外にならない。
 - 圧縮なし（store）の確認は、高圧縮可能なデータ（0 で埋めたバイト列）を入れてもサイズが縮まないことで行う。
-- ZIP エントリの更新時刻（mtime）は `unzipSync` から取得できないため、UT-ZIP-012 でローカルファイルヘッダを直接読んで確認する。このケースだけは `web/tests/unit/zipWasm.test.ts` に置き、`lib/wasm.ts` を差し替えてディスク上の実 WASM を読み込む。
+- ZIP エントリの更新時刻（mtime）は `unzipSync` から取得できないため、UT-ZIP-012 でローカルファイルヘッダを直接読んで確認する。
 - テスト名に ID（例: `UT-ZIP-001`）を含める。
 
 ## 2. テストデータ方針
@@ -34,7 +34,7 @@
 | UT-ZIP-009 | buildZip | 繰り返し処理 | 上限相当の 200 件 |
 | UT-ZIP-010 | buildZip | 非同期処理 | Blob 読み込み失敗時に reject が伝播する |
 | UT-ZIP-011 | buildZip | 出力の正確性 | 入力 items を変更しない |
-| UT-ZIP-012 | buildZip | 出力の正確性 | 更新日時がローカル時刻で格納される（WASM 経路） |
+| UT-ZIP-012 | buildZip | 出力の正確性 | 更新日時がローカル時刻で格納される |
 
 ## UT-ZIP-001 1 件の ZIP
 
@@ -182,7 +182,7 @@ fileName が重複する items（`Object.freeze` した配列）
 ### 期待結果
 例外なく完了する。呼び出し後、各 item の `fileName` は元のまま（重複回避の `_2` は ZIP 内の名前だけに適用され、ギャラリー側の名前は変わらない）。
 
-## UT-ZIP-012 更新日時がローカル時刻で格納される（WASM 経路）
+## UT-ZIP-012 更新日時がローカル時刻で格納される
 
 - **ID**: UT-ZIP-012
 - **観点**: 出力の正確性
@@ -190,10 +190,10 @@ fileName が重複する items（`Object.freeze` した配列）
 - **理由**: -
 
 ### 前提条件
-ビルド済みの `web/pkg` の実 WASM を読み込む（fflate へのフォールバックではなく WASM の `build_zip` を通す）。タイムゾーンは `Asia/Tokyo`。
+タイムゾーンは `Asia/Tokyo`。
 
 ### 入力
 `capturedAt` が 2026-12-26 21:30:12 UTC（= 2026-12-27 06:30:12 JST）の 1 件
 
 ### 期待結果
-ZIP エントリの更新日時が 2026-12-27 06:30:12。フォールバックの警告ログが出ない。
+ZIP エントリの更新日時が 2026-12-27 06:30:12。

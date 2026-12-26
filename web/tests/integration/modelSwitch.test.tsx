@@ -1,4 +1,4 @@
-// 結合テスト: モデル切り替え（IT-MODEL-001〜009）
+// 結合テスト: モデル切り替え（IT-MODEL-001〜010）
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/App';
@@ -114,7 +114,7 @@ describe('モデル切り替え', () => {
     selectFile();
     await fireImage('onload');
     expect(FakeWorker.last.detects).toHaveLength(1);
-    await respond({ type: 'detections', detections: [CUP()], inferenceMs: 10 });
+    await respond({ type: 'detections', frameId: lastDetect().frameId, detections: [CUP()], inferenceMs: 10 });
     expect(boxes()).toBe(1);
     // 枠は画像と同じ大きさの要素の中に描く（ファイル選択ボタンや余白を含めない）
     const frame = document.querySelector('.overlay')!.parentElement!;
@@ -126,7 +126,7 @@ describe('モデル切り替え', () => {
     expect(FakeWorker.last.detects).toHaveLength(0);
     await ready();
     expect(FakeWorker.last.detects).toHaveLength(1);
-    await respond({ type: 'detections', detections: [CUP(), CUP()], inferenceMs: 10 });
+    await respond({ type: 'detections', frameId: lastDetect().frameId, detections: [CUP(), CUP()], inferenceMs: 10 });
     expect(boxes()).toBe(2);
   });
 
@@ -159,7 +159,7 @@ describe('モデル切り替え', () => {
     await ready();
     selectFile();
     await fireImage('onload');
-    await respond({ type: 'detections', detections: [CUP()] });
+    await respond({ type: 'detections', frameId: lastDetect().frameId, detections: [CUP()] });
     expect(boxes()).toBe(1);
     selectFile();
     await fireImage('onerror');
@@ -171,13 +171,40 @@ describe('モデル切り替え', () => {
   });
 
   it('IT-MODEL-009 画像: 検出失敗が続いても、モデルの読み込み失敗とは扱わない', async () => {
+    stubImage();
     render(<App />);
     await ready();
     for (let i = 0; i < DETECT_ERROR_LIMIT + 1; i++) {
-      await respond({ type: 'error', phase: 'detect', message: 'boom' });
+      selectFile();
+      await fireImage('onload');
+      await respond({ type: 'error', phase: 'detect', frameId: lastDetect().frameId, message: 'boom' });
     }
     expect(screen.getByText(MESSAGES.E07)).toBeInTheDocument();
     expect(screen.queryByText(MESSAGES.E01)).toBeNull();
     expect(document.querySelector<HTMLInputElement>('input[type=file]')!.disabled).toBe(false);
+  });
+
+  it('IT-MODEL-010 画像: 検出中に別の画像を選ぶと、前の画像の結果とエラーを無視する', async () => {
+    stubImage();
+    render(<App />);
+    await ready();
+    selectFile();
+    await fireImage('onload');
+    const first = lastDetect().frameId;
+    selectFile();
+    expect(screen.queryByText('Detecting…')).toBeNull();
+    await fireImage('onload');
+    const second = lastDetect().frameId;
+    expect(second).not.toBe(first);
+
+    await respond({ type: 'detections', frameId: first, detections: [CUP()] });
+    await respond({ type: 'error', phase: 'detect', frameId: first, message: 'boom' });
+    expect(boxes()).toBe(0);
+    expect(screen.queryByText(MESSAGES.E07)).toBeNull();
+    expect(screen.getByText('Detecting…')).toBeInTheDocument();
+
+    await respond({ type: 'detections', frameId: second, detections: [CUP(), CUP()] });
+    expect(boxes()).toBe(2);
+    expect(screen.queryByText('Detecting…')).toBeNull();
   });
 });
