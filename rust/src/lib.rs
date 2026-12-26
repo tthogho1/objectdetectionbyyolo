@@ -161,7 +161,8 @@ fn ms_to_zip_datetime(ms: f64) -> zip::DateTime {
 /// uncompressed (stored) ZIP archive, entirely in Rust/WASM. `data` is the
 /// concatenation of every file's bytes in order; `lengths` gives each file's
 /// byte length so the individual slices can be recovered, and `mtimes_ms`
-/// gives each file's modified time as milliseconds since the Unix epoch.
+/// gives each file's modified time as local wall-clock time encoded as epoch
+/// milliseconds (the caller applies the UTC offset; ZIP times have no zone).
 /// This mirrors `buildZip` in web/src/lib/zip.ts (fflate, level 0).
 #[wasm_bindgen]
 pub fn build_zip(
