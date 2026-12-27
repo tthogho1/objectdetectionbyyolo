@@ -1,312 +1,312 @@
-# 単体テスト仕様書: galleryReducer（`web/src/hooks/useGallery.ts`）
+# Unit test specification: galleryReducer (`web/src/hooks/useGallery.ts`)
 
-- 対象: `galleryReducer(state, action)`（`add` / `remove` / `clear`）
-- インプット: `docs/specs/detailed-design.md` 2-4「hooks/useGallery.ts」、4-2 不変条件（`items.length ≤ GALLERY_LIMIT`、`id` は一意）、5-1（`GALLERY_LIMIT` = 200）
-- 実行手段: vitest（jsdom）
+- Target: `galleryReducer(state, action)` (`add` / `remove` / `clear`)
+- Input: `docs/specs/detailed-design.md` 2-4 "hooks/useGallery.ts", 4-2 invariants (`items.length ≤ GALLERY_LIMIT`, `id` is unique), 5-1 (`GALLERY_LIMIT` = 200)
+- Runner: vitest (jsdom)
 
-## 1. テスト方針
+## 1. Test policy
 
-- 対象は純粋関数 `galleryReducer` のみ。React のフック `useGallery`（Object URL の解放・アンマウント後の `add` 拒否・`count()` の同期性）は副作用を含むため、本仕様の対象外（結合テスト `CropGallery` / `CameraMode` + ギャラリーで検証）。
-- 上限の判定は reducer だけで行う（設計書 2-4）ため、上限 199/200 の境界値を reducer で直接確認する。
-- 「上限で state が変わらない」は、`useGallery.add` が参照の同一性（`next === state`）で拒否を判定する仕様なので、`toBe(state)`（同一参照）で確認する。
-- 入力 state は `Object.freeze` し、変更されないこと（不変性）を確認する。
-- テスト名に ID（例: `UT-GAL-001`）を含める。
+- Only the pure function `galleryReducer` is covered. The React hook `useGallery` (releasing Object URLs, rejecting `add` after unmount, synchronous `count()`) has side effects and is out of scope here (verified in the integration tests with `CropGallery` / `CameraMode` + gallery).
+- The limit is checked only in the reducer (design document 2-4), so the boundary values 199/200 are checked directly on the reducer.
+- "The state does not change at the limit" is checked with `toBe(state)` (same reference), because `useGallery.add` detects rejection by reference equality (`next === state`).
+- The input state is frozen with `Object.freeze` to check that it is not modified (immutability).
+- Test names include the ID (for example `UT-GAL-001`).
 
-## 2. テストデータ方針
+## 2. Test data policy
 
-- `GalleryItem` はファクトリ `item(id)` で作る（`blob: new Blob()`、`objectUrl: 'blob:test/' + id`、`label: 'person'`、`confidence: 0.9`、`capturedAt: 0`、`fileName: id + '.jpg'`、`width: 10`、`height: 10`）。
-- N 件の state は `Array.from({ length: N }, (_, i) => item('i' + i))`。
-- 各ケースで state を作り直す。冪等。
+- `GalleryItem` is created with the factory `item(id)` (`blob: new Blob()`, `objectUrl: 'blob:test/' + id`, `label: 'person'`, `confidence: 0.9`, `capturedAt: 0`, `fileName: id + '.jpg'`, `width: 10`, `height: 10`).
+- A state with N items is `Array.from({ length: N }, (_, i) => item('i' + i))`.
+- The state is recreated for each case. Idempotent.
 
-## 3. テストケース一覧
+## 3. Test case list
 
-| ID | 対象 | 観点 | 概要 |
+| ID | Target | Aspect | Summary |
 | --- | --- | --- | --- |
-| UT-GAL-001 | add | 正常値 | 空の state に追加すると 1 件になる |
-| UT-GAL-002 | add | 出力の正確性 | 先頭に追加される（新しい順） |
-| UT-GAL-003 | add | 境界値 | 件数 199・上限 200 では追加できて 200 件になる |
-| UT-GAL-004 | add | 境界値 | 件数 200・上限 200 では state が変わらない（同一参照） |
-| UT-GAL-005 | add | 境界値 | 件数が上限を超えている場合（201）も変わらない |
-| UT-GAL-006 | add | 境界値 | 小さい上限（1・0）の動作 |
-| UT-GAL-007 | add | 状態遷移 | 上限到達後に remove すると再び add できる |
-| UT-GAL-008 | add | 出力の正確性 | 入力 state を変更しない |
-| UT-GAL-009 | add | 出力の正確性 | 既定の上限値 GALLERY_LIMIT が 200 である |
-| UT-GAL-010 | remove | 正常値 | id 指定で 1 件削除 |
-| UT-GAL-011 | remove | 出力の正確性 | 残りの順序が保たれる |
-| UT-GAL-012 | remove | 境界値 | 先頭・末尾・唯一の要素の削除 |
-| UT-GAL-013 | remove | 異常値 | 存在しない id では内容が変わらない |
-| UT-GAL-014 | remove | 繰り返し処理 | 空の state に対する remove |
-| UT-GAL-015 | remove | 冪等性 | 同じ id を 2 回 remove しても結果は同じ |
-| UT-GAL-016 | remove | 出力の正確性 | 入力 state を変更しない |
-| UT-GAL-017 | clear | 正常値 | 全件が消える |
-| UT-GAL-018 | clear | 境界値 | 空の state と 200 件の state |
-| UT-GAL-019 | clear | 冪等性 | clear を繰り返しても空のまま・入力 state を変更しない |
-| UT-GAL-020 | 全体 | 状態遷移 | add → remove → clear の一連の遷移で不変条件が保たれる |
+| UT-GAL-001 | add | Normal value | Adding to an empty state gives 1 item |
+| UT-GAL-002 | add | Output correctness | Added at the front (newest first) |
+| UT-GAL-003 | add | Boundary value | With 199 items and limit 200, an item can be added, giving 200 |
+| UT-GAL-004 | add | Boundary value | With 200 items and limit 200, the state does not change (same reference) |
+| UT-GAL-005 | add | Boundary value | It does not change either when the count is over the limit (201) |
+| UT-GAL-006 | add | Boundary value | Behavior with small limits (1 and 0) |
+| UT-GAL-007 | add | State transition | After reaching the limit, remove makes add possible again |
+| UT-GAL-008 | add | Output correctness | Does not modify the input state |
+| UT-GAL-009 | add | Output correctness | The default limit GALLERY_LIMIT is 200 |
+| UT-GAL-010 | remove | Normal value | Removes 1 item by id |
+| UT-GAL-011 | remove | Output correctness | The order of the rest is kept |
+| UT-GAL-012 | remove | Boundary value | Removing the first, last and only element |
+| UT-GAL-013 | remove | Abnormal value | A nonexistent id does not change the contents |
+| UT-GAL-014 | remove | Iteration | remove on an empty state |
+| UT-GAL-015 | remove | Idempotency | Removing the same id twice gives the same result |
+| UT-GAL-016 | remove | Output correctness | Does not modify the input state |
+| UT-GAL-017 | clear | Normal value | All items disappear |
+| UT-GAL-018 | clear | Boundary value | An empty state and a state with 200 items |
+| UT-GAL-019 | clear | Idempotency | Repeated clear stays empty; the input state is not modified |
+| UT-GAL-020 | Overall | State transition | Invariants hold through a sequence of add → remove → clear |
 
-## UT-GAL-001 空の state に追加
+## UT-GAL-001 Add to an empty state
 
 - **ID**: UT-GAL-001
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
+### Input
 `galleryReducer([], { type: 'add', item: item('a'), limit: 200 })`
 
-### 期待結果
-長さ 1 の配列で、要素が `item('a')`（同一参照）。
+### Expected results
+An array of length 1 whose element is `item('a')` (same reference).
 
-## UT-GAL-002 先頭に追加される
+## UT-GAL-002 Added at the front
 
 - **ID**: UT-GAL-002
-- **観点**: 出力の正確性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Output correctness
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-state `[b, a]` に `c` を add（limit 200）
+### Input
+Add `c` to the state `[b, a]` (limit 200)
 
-### 期待結果
-id の並びが `['c', 'b', 'a']`（末尾ではなく先頭に追加される）。
+### Expected results
+The ids are in the order `['c', 'b', 'a']` (added at the front, not the end).
 
-## UT-GAL-003 件数 199・上限 200 で追加できる（境界）
+## UT-GAL-003 Can add with 199 items and limit 200 (boundary)
 
 - **ID**: UT-GAL-003
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-199 件の state に `add`（limit 200）
+### Input
+`add` to a state with 199 items (limit 200)
 
-### 期待結果
-結果の長さが 200。先頭が追加した item。元の 199 件がその後ろに順序どおり並ぶ。
+### Expected results
+The result has length 200. The first item is the one added, followed by the original 199 in order.
 
-## UT-GAL-004 件数 200・上限 200 で追加されない（境界）
+## UT-GAL-004 Not added with 200 items and limit 200 (boundary)
 
 - **ID**: UT-GAL-004
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-200 件の state に `add`（limit 200）
+### Input
+`add` to a state with 200 items (limit 200)
 
-### 期待結果
-戻り値が入力 state と同一参照（`toBe(state)`）。長さ 200 のまま。追加しようとした item は含まれない。
+### Expected results
+The return value is the same reference as the input state (`toBe(state)`). The length stays 200. The item that was to be added is not included.
 
-## UT-GAL-005 上限を超えた state（201 件）
+## UT-GAL-005 State over the limit (201 items)
 
 - **ID**: UT-GAL-005
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-201 件の state に `add`（limit 200）
+### Input
+`add` to a state with 201 items (limit 200)
 
-### 期待結果
-同一参照で返る（`state.length >= limit`）。件数は 201 のまま（reducer は縮めない）。
+### Expected results
+The same reference is returned (`state.length >= limit`). The count stays 201 (the reducer does not shrink it).
 
-## UT-GAL-006 小さい上限
+## UT-GAL-006 Small limits
 
 - **ID**: UT-GAL-006
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力（it.each）
-| state 件数 | limit | 期待 |
+### Input (it.each)
+| Items in state | limit | Expected |
 | --- | --- | --- |
-| 0 | 1 | 追加される（1 件） |
-| 1 | 1 | 同一参照で変更なし |
-| 0 | 0 | 同一参照で変更なし（空の state がそのまま返る） |
+| 0 | 1 | Added (1 item) |
+| 1 | 1 | Same reference, unchanged |
+| 0 | 0 | Same reference, unchanged (the empty state is returned as it is) |
 
-### 期待結果
-上表のとおり。
+### Expected results
+As in the table above.
 
-## UT-GAL-007 上限到達後でも remove で再び追加できる
+## UT-GAL-007 After reaching the limit, remove makes adding possible again
 
 - **ID**: UT-GAL-007
-- **観点**: 状態遷移
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: State transition
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-200 件 → `remove`（任意の 1 件）→ `add`（limit 200）
+### Input
+200 items → `remove` (any 1 item) → `add` (limit 200)
 
-### 期待結果
-remove 後 199 件、add 後 200 件。追加した item が先頭。
+### Expected results
+199 items after remove, 200 after add. The added item is first.
 
-## UT-GAL-008 add は入力 state を変更しない
+## UT-GAL-008 add does not modify the input state
 
 - **ID**: UT-GAL-008
-- **観点**: 出力の正確性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Output correctness
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`Object.freeze` した 3 件の state に `add`
+### Input
+`add` to a state of 3 items frozen with `Object.freeze`
 
-### 期待結果
-例外が発生しない。戻り値は別の配列（`not.toBe(state)`）。元の state の長さ・内容は 3 件のまま。
+### Expected results
+No exception occurs. The return value is a different array (`not.toBe(state)`). The original state still has the same 3 items.
 
-## UT-GAL-009 GALLERY_LIMIT が 200
+## UT-GAL-009 GALLERY_LIMIT is 200
 
 - **ID**: UT-GAL-009
-- **観点**: 出力の正確性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Output correctness
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
+### Input
 `import { GALLERY_LIMIT } from '../constants'`
 
-### 期待結果
-`GALLERY_LIMIT === 200`（設計書 5-1 と一致。UT-GAL-003/004 の 199/200 は GALLERY_LIMIT を使って書き、定数が変わっても境界がずれないようにする）。
+### Expected results
+`GALLERY_LIMIT === 200` (matches design document 5-1; the 199/200 in UT-GAL-003/004 are written using GALLERY_LIMIT so that the boundary does not shift if the constant changes).
 
-## UT-GAL-010 id 指定で 1 件削除
+## UT-GAL-010 Removes 1 item by id
 
 - **ID**: UT-GAL-010
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`[c, b, a]` に `{ type: 'remove', id: 'b' }`
+### Input
+`{ type: 'remove', id: 'b' }` on `[c, b, a]`
 
-### 期待結果
-長さ 2、`b` が含まれない。
+### Expected results
+Length 2, without `b`.
 
-## UT-GAL-011 残りの順序が保たれる
+## UT-GAL-011 The order of the rest is kept
 
 - **ID**: UT-GAL-011
-- **観点**: 出力の正確性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Output correctness
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`[e, d, c, b, a]` から `c` を remove
+### Input
+remove `c` from `[e, d, c, b, a]`
 
-### 期待結果
-id の並びが `['e', 'd', 'b', 'a']`。
+### Expected results
+The ids are in the order `['e', 'd', 'b', 'a']`.
 
-## UT-GAL-012 先頭・末尾・唯一の要素
+## UT-GAL-012 First, last and only element
 
 - **ID**: UT-GAL-012
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力（it.each）
-| state | remove id | 期待 |
+### Input (it.each)
+| state | remove id | Expected |
 | --- | --- | --- |
-| `[c, b, a]` | `c`（先頭） | `[b, a]` |
-| `[c, b, a]` | `a`（末尾） | `[c, b]` |
+| `[c, b, a]` | `c` (first) | `[b, a]` |
+| `[c, b, a]` | `a` (last) | `[c, b]` |
 | `[a]` | `a` | `[]` |
 
-### 期待結果
-上表のとおり。
+### Expected results
+As in the table above.
 
-## UT-GAL-013 存在しない id
+## UT-GAL-013 Nonexistent id
 
 - **ID**: UT-GAL-013
-- **観点**: 異常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Abnormal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`[b, a]` に `{ type: 'remove', id: 'zzz' }`、`id: ''`
+### Input
+`{ type: 'remove', id: 'zzz' }` and `id: ''` on `[b, a]`
 
-### 期待結果
-例外なし。内容は `[b, a]` のまま（`toEqual`）。
+### Expected results
+No exception. The contents stay `[b, a]` (`toEqual`).
 
-## UT-GAL-014 空の state に remove
+## UT-GAL-014 remove on an empty state
 
 - **ID**: UT-GAL-014
-- **観点**: 繰り返し処理
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Iteration
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
+### Input
 `galleryReducer([], { type: 'remove', id: 'a' })`
 
-### 期待結果
+### Expected results
 `[]`
 
-## UT-GAL-015 同じ id を 2 回 remove
+## UT-GAL-015 Remove the same id twice
 
 - **ID**: UT-GAL-015
-- **観点**: 冪等性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Idempotency
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`[c, b, a]` に `remove b` を 2 回連続で適用
+### Input
+Apply `remove b` to `[c, b, a]` twice in a row
 
-### 期待結果
-1 回目と 2 回目の結果が内容として等しく `[c, a]`。
+### Expected results
+The 1st and 2nd results have equal contents, `[c, a]`.
 
-## UT-GAL-016 remove は入力 state を変更しない
+## UT-GAL-016 remove does not modify the input state
 
 - **ID**: UT-GAL-016
-- **観点**: 出力の正確性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Output correctness
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`Object.freeze` した `[c, b, a]` に `remove b`
+### Input
+`remove b` on `[c, b, a]` frozen with `Object.freeze`
 
-### 期待結果
-例外なし。元の state は 3 件のまま。
+### Expected results
+No exception. The original state still has 3 items.
 
 ## UT-GAL-017 clear
 
 - **ID**: UT-GAL-017
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-3 件の state に `{ type: 'clear' }`
+### Input
+`{ type: 'clear' }` on a state with 3 items
 
-### 期待結果
-`[]`。元の state は 3 件のまま。
+### Expected results
+`[]`. The original state still has 3 items.
 
-## UT-GAL-018 空と 200 件の clear
+## UT-GAL-018 clear on empty and 200 items
 
 - **ID**: UT-GAL-018
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-空の state、200 件の state それぞれに `clear`
+### Input
+`clear` on an empty state and on a state with 200 items
 
-### 期待結果
-どちらも `[]`（長さ 0）。
+### Expected results
+Both `[]` (length 0).
 
-## UT-GAL-019 clear の冪等性
+## UT-GAL-019 Idempotency of clear
 
 - **ID**: UT-GAL-019
-- **観点**: 冪等性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Idempotency
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`Object.freeze` した 3 件の state に `clear` を 2 回連続で適用
+### Input
+Apply `clear` twice in a row to a state of 3 items frozen with `Object.freeze`
 
-### 期待結果
-例外なし。結果は常に `[]`。元の state は変更されない。
+### Expected results
+No exception. The result is always `[]`. The original state is not modified.
 
-## UT-GAL-020 一連の遷移で不変条件が保たれる
+## UT-GAL-020 Invariants hold through a sequence of transitions
 
 - **ID**: UT-GAL-020
-- **観点**: 状態遷移
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: State transition
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-空 → `add` を 205 回（id は一意、limit 200）→ `remove` を 5 件 → `add` を 3 件 → `clear` → `add` 1 件
+### Input
+Empty → `add` 205 times (unique ids, limit 200) → `remove` 5 items → `add` 3 items → `clear` → `add` 1 item
 
-### 期待結果
-各段階の件数が 200（205 回目までで 200 で止まる）→ 195 → 198 → 0 → 1。いずれの時点でも件数が 200 を超えず、id に重複がない。205 回の add のうち 200 件目までのみ反映され、201〜205 件目の item は含まれない。
+### Expected results
+The counts at each stage are 200 (stops at 200 through the 205th) → 195 → 198 → 0 → 1. The count never exceeds 200 and ids are never duplicated. Of the 205 adds, only the first 200 take effect; items 201 to 205 are not included.

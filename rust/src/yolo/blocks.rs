@@ -71,11 +71,43 @@ impl Module for ConvBlock {
             Conv::Depthwise(conv) => conv.forward(xs)?,
         };
         if self.act {
-            candle_nn::ops::silu(&xs)
+            silu(&xs)
         } else {
             Ok(xs)
         }
     }
+}
+
+/// SiLU, `x / (1 + exp(-x))`.
+///
+/// Candle calls the scalar `expf` for every element, which took about a fifth
+/// of the inference time. This version has no calls or branches, so the
+/// compiler vectorizes it, and host tests cover the same code as the browser.
+fn silu(xs: &Tensor) -> Result<Tensor> {
+    let mut data = xs.flatten_all()?.to_vec1::<f32>()?;
+    for x in data.iter_mut() {
+        *x /= 1. + exp_approx(-*x);
+    }
+    Tensor::from_vec(data, xs.shape(), xs.device())
+}
+
+/// Approximates `exp(x)` to about single precision for small `|x|`, saturating
+/// at 2^-126 and 2^126.
+#[inline(always)]
+fn exp_approx(x: f32) -> f32 {
+    // exp(x) = 2^t = 2^floor(t) * 2^fract(t)
+    let t = (x * std::f32::consts::LOG2_E).clamp(-126., 126.);
+    let floor = t.floor();
+    let f = t - floor;
+    // Minimax polynomial for 2^f on [0, 1).
+    let mut p = 1.877_576_7e-3;
+    p = p * f + 8.989_34e-3;
+    p = p * f + 5.582_631_8e-2;
+    p = p * f + 2.401_536_1e-1;
+    p = p * f + 6.931_530_8e-1;
+    p = p * f + 9.999_999_4e-1;
+    // Multiply by 2^floor by adding to the exponent bits.
+    f32::from_bits(p.to_bits().wrapping_add(((floor as i32) << 23) as u32))
 }
 
 /// 3x3 depthwise convolution (stride 1, padding 1).
@@ -261,6 +293,22 @@ pub fn upsample2x(xs: &Tensor) -> Result<Tensor> {
 mod tests {
     use super::*;
     use candle_core::Device;
+
+    #[test]
+    fn ut_silu_001_matches_exact_silu() {
+        let xs: Vec<f32> = (-20_000..=20_000).map(|i| i as f32 / 100.).collect();
+        let input = Tensor::new(xs.as_slice(), &Device::Cpu).unwrap();
+        let actual = silu(&input).unwrap().to_vec1::<f32>().unwrap();
+        for (x, actual) in xs.into_iter().zip(actual) {
+            let exact = (x as f64 / (1. + (-x as f64).exp())) as f32;
+            assert!(
+                (actual - exact).abs() <= 2e-6 * exact.abs() + 1e-9,
+                "UT-SILU-001: silu({x}) = {actual}, expected {exact}"
+            );
+        }
+        let nan = silu(&Tensor::new(&[f32::NAN], &Device::Cpu).unwrap()).unwrap();
+        assert!(nan.to_vec1::<f32>().unwrap()[0].is_nan(), "UT-SILU-001");
+    }
 
     #[test]
     fn ut_dwconv_001_matches_candle_grouped_conv() {

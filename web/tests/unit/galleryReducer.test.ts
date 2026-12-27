@@ -18,19 +18,19 @@ const items = (n: number) => Array.from({ length: n }, (_, i) => item('i' + i));
 const ids = (s: readonly GalleryItem[]) => s.map(i => i.id);
 
 describe('galleryReducer add', () => {
-  it('UT-GAL-001 空の state に追加すると 1 件になる', () => {
+  it('UT-GAL-001 adding to an empty state gives 1 item', () => {
     const a = item('a');
     const r = galleryReducer([], { type: 'add', item: a, limit: GALLERY_LIMIT });
     expect(r).toHaveLength(1);
     expect(r[0]).toBe(a);
   });
 
-  it('UT-GAL-002 先頭に追加される（新しい順）', () => {
+  it('UT-GAL-002 added at the front (newest first)', () => {
     const r = galleryReducer([item('b'), item('a')], { type: 'add', item: item('c'), limit: GALLERY_LIMIT });
     expect(ids(r)).toEqual(['c', 'b', 'a']);
   });
 
-  it('UT-GAL-003 件数 199・上限 200 では追加できて 200 件になる', () => {
+  it('UT-GAL-003 with 199 items and limit 200, an item can be added, giving 200', () => {
     const state = items(GALLERY_LIMIT - 1);
     const added = item('new');
     const r = galleryReducer(state, { type: 'add', item: added, limit: GALLERY_LIMIT });
@@ -39,7 +39,7 @@ describe('galleryReducer add', () => {
     expect(r.slice(1)).toEqual(state);
   });
 
-  it('UT-GAL-004 件数 200・上限 200 では state が変わらない（同一参照）', () => {
+  it('UT-GAL-004 with 200 items and limit 200, the state does not change (same reference)', () => {
     const state = items(GALLERY_LIMIT);
     const added = item('new');
     const r = galleryReducer(state, { type: 'add', item: added, limit: GALLERY_LIMIT });
@@ -48,7 +48,7 @@ describe('galleryReducer add', () => {
     expect(r).not.toContain(added);
   });
 
-  it('UT-GAL-005 件数が上限を超えている場合（201）も変わらない', () => {
+  it('UT-GAL-005 it does not change either when the count is over the limit (201)', () => {
     const state = items(GALLERY_LIMIT + 1);
     const r = galleryReducer(state, { type: 'add', item: item('new'), limit: GALLERY_LIMIT });
     expect(r).toBe(state);
@@ -59,7 +59,7 @@ describe('galleryReducer add', () => {
     [0, 1, true],
     [1, 1, false],
     [0, 0, false],
-  ])('UT-GAL-006 小さい上限（件数 %d, limit %d, 追加される=%s）', (n, limit, added) => {
+  ])('UT-GAL-006 small limits (count %d, limit %d, added=%s)', (n, limit, added) => {
     const state = items(n);
     const r = galleryReducer(state, { type: 'add', item: item('new'), limit });
     if (added) {
@@ -70,7 +70,7 @@ describe('galleryReducer add', () => {
     }
   });
 
-  it('UT-GAL-007 上限到達後に remove すると再び add できる', () => {
+  it('UT-GAL-007 after reaching the limit, remove makes add possible again', () => {
     const full = items(GALLERY_LIMIT);
     const removed = galleryReducer(full, { type: 'remove', id: 'i50' });
     expect(removed).toHaveLength(GALLERY_LIMIT - 1);
@@ -80,7 +80,7 @@ describe('galleryReducer add', () => {
     expect(r[0]).toBe(added);
   });
 
-  it('UT-GAL-008 add は入力 state を変更しない', () => {
+  it('UT-GAL-008 add does not modify the input state', () => {
     const state = Object.freeze(items(3));
     let r: GalleryItem[] | undefined;
     expect(() => {
@@ -91,7 +91,7 @@ describe('galleryReducer add', () => {
     expect(ids(state)).toEqual(['i0', 'i1', 'i2']);
   });
 
-  it('UT-GAL-009 既定の上限値 GALLERY_LIMIT が 200 である', () => {
+  it('UT-GAL-009 the default limit GALLERY_LIMIT is 200', () => {
     expect(GALLERY_LIMIT).toBe(200);
   });
 });
@@ -99,26 +99,26 @@ describe('galleryReducer add', () => {
 describe('galleryReducer remove', () => {
   const cba = () => [item('c'), item('b'), item('a')];
 
-  it('UT-GAL-010 id 指定で 1 件削除', () => {
+  it('UT-GAL-010 removes 1 item by id', () => {
     const r = galleryReducer(cba(), { type: 'remove', id: 'b' });
     expect(r).toHaveLength(2);
     expect(ids(r)).not.toContain('b');
   });
 
-  it('UT-GAL-011 残りの順序が保たれる', () => {
+  it('UT-GAL-011 the order of the rest is kept', () => {
     const state = ['e', 'd', 'c', 'b', 'a'].map(item);
     expect(ids(galleryReducer(state, { type: 'remove', id: 'c' }))).toEqual(['e', 'd', 'b', 'a']);
   });
 
   it.each<[string, string[], string, string[]]>([
-    ['先頭', ['c', 'b', 'a'], 'c', ['b', 'a']],
-    ['末尾', ['c', 'b', 'a'], 'a', ['c', 'b']],
-    ['唯一', ['a'], 'a', []],
-  ])('UT-GAL-012 %s の削除', (_n, start, id, expected) => {
+    ['first', ['c', 'b', 'a'], 'c', ['b', 'a']],
+    ['last', ['c', 'b', 'a'], 'a', ['c', 'b']],
+    ['only', ['a'], 'a', []],
+  ])('UT-GAL-012 removing the %s element', (_n, start, id, expected) => {
     expect(ids(galleryReducer(start.map(item), { type: 'remove', id }))).toEqual(expected);
   });
 
-  it.each(['zzz', ''])('UT-GAL-013 存在しない id %j では内容が変わらない', id => {
+  it.each(['zzz', ''])('UT-GAL-013 a nonexistent id %j does not change the contents', id => {
     const state = [item('b'), item('a')];
     let r: GalleryItem[] | undefined;
     expect(() => {
@@ -128,11 +128,11 @@ describe('galleryReducer remove', () => {
     expect(ids(r!)).toEqual(['b', 'a']);
   });
 
-  it('UT-GAL-014 空の state に対する remove', () => {
+  it('UT-GAL-014 remove on an empty state', () => {
     expect(galleryReducer([], { type: 'remove', id: 'a' })).toEqual([]);
   });
 
-  it('UT-GAL-015 同じ id を 2 回 remove しても結果は同じ', () => {
+  it('UT-GAL-015 removing the same id twice gives the same result', () => {
     const once = galleryReducer(cba(), { type: 'remove', id: 'b' });
     const twice = galleryReducer(once, { type: 'remove', id: 'b' });
     expect(ids(once)).toEqual(['c', 'a']);
@@ -140,7 +140,7 @@ describe('galleryReducer remove', () => {
     expect(ids(twice)).toEqual(['c', 'a']);
   });
 
-  it('UT-GAL-016 remove は入力 state を変更しない', () => {
+  it('UT-GAL-016 remove does not modify the input state', () => {
     const state = Object.freeze(cba());
     expect(() => galleryReducer(state, { type: 'remove', id: 'b' })).not.toThrow();
     expect(state).toHaveLength(3);
@@ -149,20 +149,20 @@ describe('galleryReducer remove', () => {
 });
 
 describe('galleryReducer clear', () => {
-  it('UT-GAL-017 全件が消える', () => {
+  it('UT-GAL-017 all items disappear', () => {
     const state = items(3);
     expect(galleryReducer(state, { type: 'clear' })).toEqual([]);
     expect(state).toHaveLength(3);
   });
 
   it.each<[string, number]>([
-    ['空の state', 0],
-    ['200 件の state', GALLERY_LIMIT],
-  ])('UT-GAL-018 %s の clear', (_n, n) => {
+    ['an empty state', 0],
+    ['a state with 200 items', GALLERY_LIMIT],
+  ])('UT-GAL-018 clear on %s', (_n, n) => {
     expect(galleryReducer(items(n), { type: 'clear' })).toHaveLength(0);
   });
 
-  it('UT-GAL-019 clear を繰り返しても空のまま・入力 state を変更しない', () => {
+  it('UT-GAL-019 repeated clear stays empty, and the input state is not modified', () => {
     const state = Object.freeze(items(3));
     let first: GalleryItem[] | undefined;
     let second: GalleryItem[] | undefined;
@@ -176,8 +176,8 @@ describe('galleryReducer clear', () => {
   });
 });
 
-describe('galleryReducer 全体', () => {
-  it('UT-GAL-020 add → remove → clear の一連の遷移で不変条件が保たれる', () => {
+describe('galleryReducer overall', () => {
+  it('UT-GAL-020 invariants hold through a sequence of add → remove → clear', () => {
     const limit = GALLERY_LIMIT;
     const invariant = (s: readonly GalleryItem[]) => {
       expect(s.length).toBeLessThanOrEqual(limit);

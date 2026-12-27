@@ -30,32 +30,31 @@ This project demonstrates real-time object detection using YOLOv8n or YOLO11n ru
 
     You can download it from: https://huggingface.co/lmz/candle-yolo-v8/resolve/main/yolov8n.safetensors
 
-    `ash
-
+    ```bash
     # Example using curl
 
     curl -L -o web/public/yolov8n.safetensors https://huggingface.co/lmz/candle-yolo-v8/resolve/main/yolov8n.safetensors
-    `
+    ```
 
 2.  **Build Rust WASM**
 
-    `ash
-cd rust
-wasm-pack build --target web --out-dir ../web/pkg
-`
+    ```bash
+    cd rust
+    wasm-pack build --target web --out-dir ../web/pkg
+    ```
 
 3.  **Install Web Dependencies**
 
-    `ash
-cd web
-npm install
-`
+    ```bash
+    cd web
+    npm install
+    ```
 
 4.  **Run Development Server**
 
-    `ash
-npm run dev
-`
+    ```bash
+    npm run dev
+    ```
 
 5.  **Open in Browser**
     Open http://localhost:5173 (or the URL shown in the terminal).
@@ -72,7 +71,7 @@ Response headers are set in `web/public/vercel.json`. Keep them the same as in `
 
 ## Project Structure
 
-- ust/: Rust source code for WASM module (YOLOv8 / YOLO11 inference using Candle)
+- rust/: Rust source code for WASM module (YOLOv8 / YOLO11 inference using Candle)
 - web/: React application (Vite) for UI and camera handling
 
 ## Notes

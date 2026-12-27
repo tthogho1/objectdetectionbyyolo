@@ -9,7 +9,7 @@ const none = (t: Tracker, n: number) => {
 };
 
 describe('Tracker.update', () => {
-  it('UT-TRK-001 初回の検出はすべて新規として返る', () => {
+  it('UT-TRK-001 all detections in the first frame are returned as new', () => {
     const t = new Tracker();
     const dets = [det('person', A), det('dog', [0, 0, 0.2, 0.2])];
     const r = t.update(dets);
@@ -19,14 +19,14 @@ describe('Tracker.update', () => {
     expect(t.size).toBe(2);
   });
 
-  it('UT-TRK-002 同じ物体が次フレームも映れば新規にならない', () => {
+  it('UT-TRK-002 the same object in the next frame is not new', () => {
     const t = new Tracker();
     t.update([det('person', A)]);
     expect(t.update([det('person', A)])).toEqual([]);
     expect(t.size).toBe(1);
   });
 
-  it('UT-TRK-003 ラベルが違えば同位置でも別物体', () => {
+  it('UT-TRK-003 a different label in the same place is a different object', () => {
     const t = new Tracker();
     t.update([det('person', A)]);
     const d = det('dog', A);
@@ -35,14 +35,14 @@ describe('Tracker.update', () => {
     expect(t.size).toBe(2);
   });
 
-  it('UT-TRK-004 IoU がしきい値ちょうど（0.5 指定）は同一物体', () => {
+  it('UT-TRK-004 IoU exactly at the threshold (set to 0.5) is the same object', () => {
     const t = new Tracker({ iouThreshold: 0.5 });
     t.update([det('person', [0, 0, 1, 1])]);
     expect(t.update([det('person', [0, 0, 0.5, 1])])).toEqual([]);
     expect(t.size).toBe(1);
   });
 
-  it('UT-TRK-005 既定しきい値 0.3 のわずか下（0.29）は新規', () => {
+  it('UT-TRK-005 slightly below the default threshold 0.3 (0.29) is new', () => {
     const t = new Tracker();
     t.update([det('person', [0, 0, 1, 1])]);
     const d = det('person', [0, 0, 0.29, 1]);
@@ -50,14 +50,14 @@ describe('Tracker.update', () => {
     expect(t.size).toBe(2);
   });
 
-  it('UT-TRK-006 既定しきい値 0.3 のわずか上（0.31）は同一物体', () => {
+  it('UT-TRK-006 slightly above the default threshold 0.3 (0.31) is the same object', () => {
     const t = new Tracker();
     t.update([det('person', [0, 0, 1, 1])]);
     expect(t.update([det('person', [0, 0, 0.31, 1])])).toEqual([]);
     expect(t.size).toBe(1);
   });
 
-  it('UT-TRK-007 IoU がしきい値のわずか下（0.5 指定で 0.49）は新規', () => {
+  it('UT-TRK-007 IoU slightly below the threshold (0.49 when set to 0.5) is new', () => {
     const t = new Tracker({ iouThreshold: 0.5 });
     t.update([det('person', [0, 0, 1, 1])]);
     const d = det('person', [0, 0, 0.49, 1]);
@@ -65,7 +65,7 @@ describe('Tracker.update', () => {
     expect(t.size).toBe(2);
   });
 
-  it('UT-TRK-008 連続未検出 14 回では track が残る', () => {
+  it('UT-TRK-008 the track remains after 14 consecutive misses', () => {
     const t = new Tracker();
     t.update([det('person', A)]);
     none(t, 14);
@@ -73,7 +73,7 @@ describe('Tracker.update', () => {
     expect(t.update([det('person', A)])).toEqual([]);
   });
 
-  it('UT-TRK-009 連続未検出 15 回で track が消え再出現は新規', () => {
+  it('UT-TRK-009 the track disappears after 15 consecutive misses, and reappearance is new', () => {
     const t = new Tracker();
     t.update([det('person', A)]);
     none(t, 14);
@@ -85,7 +85,7 @@ describe('Tracker.update', () => {
     expect(t.size).toBe(1);
   });
 
-  it('UT-TRK-010 再検出で missed が 0 に戻る', () => {
+  it('UT-TRK-010 re-detection returns missed to 0', () => {
     const t = new Tracker();
     t.update([det('person', A)]);
     none(t, 10);
@@ -94,7 +94,7 @@ describe('Tracker.update', () => {
     expect(t.size).toBe(1);
   });
 
-  it('UT-TRK-011 1 つの track に割り当てられる det は 1 つだけ', () => {
+  it('UT-TRK-011 only one det is assigned to one track', () => {
     const t = new Tracker();
     t.update([det('person', [0, 0, 1, 1])]);
     const high = det('person', [0, 0, 0.9, 1]);
@@ -105,7 +105,7 @@ describe('Tracker.update', () => {
     expect(t.size).toBe(2);
   });
 
-  it('UT-TRK-012 IoU が高い方の det が優先して割り当てられる', () => {
+  it('UT-TRK-012 the det with the higher IoU is assigned first', () => {
     const mk = () => {
       const t = new Tracker();
       t.update([det('person', [0, 0, 1, 1])]);
@@ -124,7 +124,7 @@ describe('Tracker.update', () => {
     expect(rb[0]).toBe(lowB);
   });
 
-  it('UT-TRK-013 複数 track・複数 det の対応付け', () => {
+  it('UT-TRK-013 matching several tracks with several dets', () => {
     const t = new Tracker();
     t.update([det('person', [0, 0, 0.4, 1]), det('person', [0.6, 0, 1, 1])]);
     expect(t.size).toBe(2);
@@ -134,7 +134,7 @@ describe('Tracker.update', () => {
     expect(t.size).toBe(3);
   });
 
-  it('UT-TRK-014 空配列の update は何も返さず missed だけ進む', () => {
+  it('UT-TRK-014 update with an empty array returns nothing and only advances missed', () => {
     const empty = new Tracker();
     expect(empty.update([])).toEqual([]);
     expect(empty.size).toBe(0);
@@ -145,7 +145,7 @@ describe('Tracker.update', () => {
     expect(t.size).toBe(1);
   });
 
-  it('UT-TRK-015 移動する物体は直近 bbox に追従する', () => {
+  it('UT-TRK-015 a moving object is followed by its latest bbox', () => {
     const t = new Tracker();
     t.update([det('person', [0, 0, 0.4, 1])]);
     for (const x of [0.1, 0.2, 0.3, 0.4, 0.5]) {
@@ -154,7 +154,7 @@ describe('Tracker.update', () => {
     expect(t.size).toBe(1);
   });
 
-  it('UT-TRK-016 新規 det は入力順で返る', () => {
+  it('UT-TRK-016 new dets are returned in input order', () => {
     const t = new Tracker();
     const r = t.update([
       det('cat', [0, 0, 0.1, 0.1]),
@@ -164,7 +164,7 @@ describe('Tracker.update', () => {
     expect(r.map(d => d.label)).toEqual(['cat', 'dog', 'bird']);
   });
 
-  it('UT-TRK-017 入力配列と det を変更しない', () => {
+  it('UT-TRK-017 does not modify the input array or dets', () => {
     const t = new Tracker();
     const make = () =>
       Object.freeze([Object.freeze(det('person', A)), Object.freeze(det('dog', [0, 0, 0.2, 0.2]))]);
@@ -179,17 +179,17 @@ describe('Tracker.update', () => {
 
 describe('Tracker constructor', () => {
   it.each<[string, () => Tracker]>([
-    ['引数なし', () => new Tracker()],
-    ['空の opts', () => new Tracker({})],
-  ])('UT-TRK-018 既定値は iou 0.3 / maxMissed 15 (%s)', (_n, make) => {
-    // iou 0.3 の境界
+    ['no arguments', () => new Tracker()],
+    ['empty opts', () => new Tracker({})],
+  ])('UT-TRK-018 defaults are iou 0.3 / maxMissed 15 (%s)', (_n, make) => {
+    // Boundary of iou 0.3
     const t1 = make();
     t1.update([det('person', [0, 0, 1, 1])]);
     expect(t1.update([det('person', [0, 0, 0.29, 1])])).toHaveLength(1);
     const t2 = make();
     t2.update([det('person', [0, 0, 1, 1])]);
     expect(t2.update([det('person', [0, 0, 0.31, 1])])).toEqual([]);
-    // maxMissed 15 の境界
+    // Boundary of maxMissed 15
     const t3 = make();
     t3.update([det('person', A)]);
     none(t3, 14);
@@ -198,7 +198,7 @@ describe('Tracker constructor', () => {
     expect(t3.size).toBe(0);
   });
 
-  it('UT-TRK-019 maxMissed を指定（3）した場合の削除タイミング', () => {
+  it('UT-TRK-019 when a track is deleted if maxMissed is set (3)', () => {
     const t = new Tracker({ maxMissed: 3 });
     t.update([det('person', A)]);
     none(t, 2);
@@ -209,7 +209,7 @@ describe('Tracker constructor', () => {
 });
 
 describe('Tracker.prune', () => {
-  it('UT-TRK-020 対象外クラスの track だけ消える', () => {
+  it('UT-TRK-020 only tracks of non-target classes disappear', () => {
     const t = new Tracker();
     t.update([det('person', [0, 0, 0.2, 0.2]), det('dog', [0.5, 0.5, 0.7, 0.7])]);
     expect(t.size).toBe(2);
@@ -218,21 +218,21 @@ describe('Tracker.prune', () => {
     expect(t.update([det('person', [0, 0, 0.2, 0.2])])).toEqual([]);
   });
 
-  it('UT-TRK-021 空集合なら全 track が消える', () => {
+  it('UT-TRK-021 an empty set removes all tracks', () => {
     const t = new Tracker();
     t.update([det('person', [0, 0, 0.2, 0.2]), det('dog', [0.5, 0.5, 0.7, 0.7])]);
     t.prune(new Set());
     expect(t.size).toBe(0);
   });
 
-  it('UT-TRK-022 すべて含む集合なら何も消えない', () => {
+  it('UT-TRK-022 a set containing everything removes nothing', () => {
     const t = new Tracker();
     t.update([det('person', [0, 0, 0.2, 0.2]), det('dog', [0.5, 0.5, 0.7, 0.7])]);
     t.prune(new Set(['person', 'dog', 'cat']));
     expect(t.size).toBe(2);
   });
 
-  it('UT-TRK-023 prune で消えたクラスは再出現時に新規になる', () => {
+  it('UT-TRK-023 a class removed by prune is new when it reappears', () => {
     const t = new Tracker();
     t.update([det('dog', A)]);
     t.prune(new Set(['person']));
@@ -242,7 +242,7 @@ describe('Tracker.prune', () => {
 });
 
 describe('Tracker.reset', () => {
-  it('UT-TRK-024 reset で全 track が消え同じ物体が新規になる', () => {
+  it('UT-TRK-024 reset removes all tracks, and the same object becomes new', () => {
     const t = new Tracker();
     t.update([det('person', A)]);
     t.reset();
@@ -251,7 +251,7 @@ describe('Tracker.reset', () => {
     expect(t.update([d])).toEqual([d]);
   });
 
-  it('UT-TRK-025 track がない状態の reset / prune は何も起こさない', () => {
+  it('UT-TRK-025 reset / prune with no tracks do nothing', () => {
     const t = new Tracker();
     expect(() => t.reset()).not.toThrow();
     expect(() => t.prune(new Set(['person']))).not.toThrow();
@@ -260,14 +260,14 @@ describe('Tracker.reset', () => {
 });
 
 describe('Tracker.size', () => {
-  it('UT-TRK-026 size が track 数を反映する', () => {
+  it('UT-TRK-026 size reflects the number of tracks', () => {
     const t = new Tracker();
     expect(t.size).toBe(0);
     const keep1 = det('cat', [0, 0, 0.1, 0.1]);
     const keep2 = det('dog', [0.5, 0.5, 0.6, 0.6]);
     t.update([keep1, keep2, det('bird', [0.8, 0.8, 0.9, 0.9])]);
     expect(t.size).toBe(3);
-    // bird は 15 回連続で未検出にし、他の 2 つは検出し続ける
+    // bird is missed 15 times in a row while the other 2 keep being detected
     for (let i = 0; i < 15; i++) t.update([keep1, keep2]);
     expect(t.size).toBe(2);
     t.reset();

@@ -1,121 +1,132 @@
-# 結合テスト仕様書: モデル切り替え
+# Integration test specification: model switching
 
-- 対象: `App` × `ModelSelector` × `useDetectorWorker` × `CameraMode` / `ImageDetector`
-- インプット: `docs/specs/basic-design.md` 2-3・3-1、`docs/specs/detailed-design.md` SEQ-01、`docs/specs/requirements-definition.md` F-12・4-3 (5)
-- 実行手段: vitest（`web/tests/integration/modelSwitch.test.tsx`）
+- Target: `App` × `ModelSelector` × `useDetectorWorker` × `CameraMode` / `ImageDetector`
+- Input: `docs/specs/basic-design.md` 2-3 and 3-1, `docs/specs/detailed-design.md` SEQ-01, `docs/specs/requirements-definition.md` F-12 and 4-3 (5)
+- Runner: vitest (`web/tests/integration/modelSwitch.test.tsx`)
 
-## 1. テスト方針
+## 1. Test policy
 
-- Worker はフェイクに差し替え、送信メッセージと画面表示で確認する。推論そのものは `docs/tests/unit/yolo.md` で確認する。
-- 画像と検出枠の画素単位の位置合わせは jsdom では測れないため、枠が画像と同じ要素の中にあることだけを確認する。
+- The Worker is replaced with a fake, and the sent messages and the screen are checked. Inference itself is checked in `docs/tests/unit/yolo.md`.
+- jsdom cannot measure pixel alignment between the image and the detection boxes, so the tests only check that the boxes are inside the same element as the image.
 
-## 2. テストデータ方針
+## 2. Test data policy
 
-- 検出結果は `tests/integration/helpers.tsx` のファクトリで作る。
+- Detection results are created with the factories in `tests/integration/helpers.tsx`.
 
-## 3. テストケース一覧
+## 3. Test case list
 
-| ID | 対象 | 観点 | 概要 |
+| ID | Target | Aspect | Summary |
 | --- | --- | --- | --- |
-| IT-MODEL-001 | App、ModelSelector | 初期状態 | 初期値は YOLO11n で、両モデルを選べる |
-| IT-MODEL-002 | useDetectorWorker、useFrameLoop | 状態遷移 | カメラ: Worker が作り直され、準備前に検出を送らない |
-| IT-MODEL-003 | CameraMode、Tracker | 複数機能連携 | カメラ: 追跡だけがリセットされる |
-| IT-MODEL-004 | App、ModelSelector | 表示 | 推論時間を表示し、切り替えで消す |
-| IT-MODEL-005 | ImageDetector | 非同期 | 画像: 切り替え後に同じ画像を1回だけ再検出する |
-| IT-MODEL-006 | useDetectorWorker | 障害時の挙動 | 読み込みに失敗しても、別のモデルで復帰する |
-| IT-MODEL-007 | ImageDetector | 非同期 | 画像: モデル読み込み中に画像の準備ができたら、ready の後に1回だけ検出する |
-| IT-MODEL-008 | ImageDetector、App | 障害時の挙動 | 画像: 開けない画像を選ぶと前の結果を消し、切り替えても再検出しない |
-| IT-MODEL-009 | ImageDetector、useDetectorWorker | 障害時の挙動 | 画像: 検出失敗が続いても、モデルの読み込み失敗とは扱わない |
+| IT-MODEL-001 | App, ModelSelector | Initial state | The default is YOLO11n and both models can be selected |
+| IT-MODEL-002 | useDetectorWorker, useFrameLoop | State transition | Camera: the Worker is recreated and no detection is sent before it is ready |
+| IT-MODEL-003 | CameraMode, Tracker | Feature interaction | Camera: only tracking is reset |
+| IT-MODEL-004 | App, ModelSelector | Display | Shows the inference time and clears it on a switch |
+| IT-MODEL-005 | ImageDetector | Asynchronous | Image: re-detects the same image exactly once after a switch |
+| IT-MODEL-006 | useDetectorWorker | Behavior on failure | After a load failure, selecting another model recovers |
+| IT-MODEL-007 | ImageDetector | Asynchronous | Image: if the image becomes ready while the model is loading, detects exactly once after ready |
+| IT-MODEL-008 | ImageDetector, App | Behavior on failure | Image: selecting an image that cannot be opened clears the previous result, and switching does not re-detect |
+| IT-MODEL-009 | ImageDetector, useDetectorWorker | Behavior on failure | Image: repeated detection failures are not treated as a model load failure |
+| IT-MODEL-010 | ImageDetector | Asynchronous | Image: when another image is selected during detection, ignores the previous image's results and errors |
 
-## 4. テストケース詳細
+## 4. Test case details
 
-### IT-MODEL-001: 初期値は YOLO11n で、両モデルを選べる
+### IT-MODEL-001: The default is YOLO11n and both models can be selected
 
-- 対象: App、ModelSelector
-- 観点: 初期状態
-- 前提: なし
-- 手順: App を表示する
-- 期待結果:
-  - YOLO11n が選択され、選択肢は YOLOv8n と YOLO11n
-  - Worker に YOLO11n のパスと種類が送られる
+- Target: App, ModelSelector
+- Aspect: Initial state
+- Precondition: none
+- Steps: render App
+- Expected results:
+  - YOLO11n is selected, and the options are YOLOv8n and YOLO11n
+  - The path and type of YOLO11n are sent to the Worker
 
-### IT-MODEL-002: カメラ: Worker が作り直され、準備前に検出を送らない
+### IT-MODEL-002: Camera: the Worker is recreated and no detection is sent before it is ready
 
-- 対象: useDetectorWorker、useFrameLoop
-- 観点: 状態遷移
-- 前提: カメラモードで検出中
-- 手順: モデルを切り替え、`ready` の前後でフレームを進める
-- 期待結果:
-  - 前の Worker が終了する
-  - 新しい Worker に `init` だけが送られ、`ready` の後に `detect` が送られる
+- Target: useDetectorWorker, useFrameLoop
+- Aspect: State transition
+- Precondition: detecting in camera mode
+- Steps: switch the model and advance frames before and after `ready`
+- Expected results:
+  - The previous Worker is terminated
+  - Only `init` is sent to the new Worker, and `detect` is sent after `ready`
 
-### IT-MODEL-003: カメラ: 追跡だけがリセットされる
+### IT-MODEL-003: Camera: only tracking is reset
 
-- 対象: CameraMode、Tracker
-- 観点: 複数機能連携
-- 前提: 自動クロップ ON、ギャラリー 1 件
-- 手順: モデルを切り替え、同じ物体を検出する
-- 期待結果:
-  - 切り替え直後もギャラリーは 1 件のまま
-  - 自動クロップが続き、2 件になる
+- Target: CameraMode, Tracker
+- Aspect: Feature interaction
+- Precondition: auto-crop ON, 1 gallery item
+- Steps: switch the model and detect the same object
+- Expected results:
+  - The gallery still has 1 item right after the switch
+  - Auto-crop continues and the count becomes 2
 
-### IT-MODEL-004: 推論時間を表示し、切り替えで消す
+### IT-MODEL-004: Shows the inference time and clears it on a switch
 
-- 対象: App、ModelSelector
-- 観点: 表示
-- 前提: カメラモード
-- 手順: 推論時間 123.4 ms の応答を返し、モデルを切り替える
-- 期待結果:
-  - 「Inference: 123 ms」と表示される
-  - 切り替え後は「Inference: –」になる
+- Target: App, ModelSelector
+- Aspect: Display
+- Precondition: camera mode
+- Steps: return a response with an inference time of 123.4 ms, then switch the model
+- Expected results:
+  - "Inference: 123 ms" is shown
+  - After the switch it becomes "Inference: –"
 
-### IT-MODEL-005: 画像: 切り替え後に同じ画像を1回だけ再検出する
+### IT-MODEL-005: Image: re-detects the same image exactly once after a switch
 
-- 対象: ImageDetector
-- 観点: 非同期
-- 前提: 画像を検出済み
-- 手順: モデルを切り替え、`ready` を返す
-- 期待結果:
-  - 検出枠が画像と同じ要素の中に描かれる
-  - 切り替え直後に前の結果が消える
-  - `ready` の後に `detect` が1回だけ送られ、結果が更新される
+- Target: ImageDetector
+- Aspect: Asynchronous
+- Precondition: an image has been detected
+- Steps: switch the model and return `ready`
+- Expected results:
+  - The detection boxes are drawn inside the same element as the image
+  - The previous result disappears right after the switch
+  - After `ready`, `detect` is sent exactly once and the result is updated
 
-### IT-MODEL-006: 読み込みに失敗しても、別のモデルで復帰する
+### IT-MODEL-006: After a load failure, selecting another model recovers
 
-- 対象: useDetectorWorker
-- 観点: 障害時の挙動
-- 前提: 画像モード
-- 手順: 初期化エラーを返し、別のモデルを選んで `ready` を返す
-- 期待結果:
-  - エラー（MSG-E01）が表示される
-  - 切り替えるとエラーが消え、ファイルを選べる
+- Target: useDetectorWorker
+- Aspect: Behavior on failure
+- Precondition: image mode
+- Steps: return an initialization error, select another model and return `ready`
+- Expected results:
+  - An error (MSG-E01) is shown
+  - Switching clears the error, and a file can be selected
 
-### IT-MODEL-007: 画像: モデル読み込み中に画像の準備ができたら、ready の後に1回だけ検出する
+### IT-MODEL-007: Image: if the image becomes ready while the model is loading, detects exactly once after ready
 
-- 対象: ImageDetector
-- 観点: 非同期
-- 前提: 画像モード
-- 手順: ファイルを選び、モデルを切り替え、画像の読み込み完了、`ready` の順に起こす
-- 期待結果:
-  - `ready` までは `detect` が送られない
-  - `ready` の後に1回だけ送られる
+- Target: ImageDetector
+- Aspect: Asynchronous
+- Precondition: image mode
+- Steps: select a file, switch the model, finish loading the image and return `ready`, in that order
+- Expected results:
+  - `detect` is not sent before `ready`
+  - It is sent exactly once after `ready`
 
-### IT-MODEL-008: 画像: 開けない画像を選ぶと前の結果を消し、切り替えても再検出しない
+### IT-MODEL-008: Image: selecting an image that cannot be opened clears the previous result, and switching does not re-detect
 
-- 対象: ImageDetector、App
-- 観点: 障害時の挙動
-- 前提: 画像を検出済み
-- 手順: 開けない画像を選び、モデルを切り替える
-- 期待結果:
-  - MSG-E07 が表示され、前の結果が消える
-  - 切り替え後も `detect` が送られない
+- Target: ImageDetector, App
+- Aspect: Behavior on failure
+- Precondition: an image has been detected
+- Steps: select an image that cannot be opened, then switch the model
+- Expected results:
+  - MSG-E07 is shown and the previous result disappears
+  - `detect` is not sent after the switch either
 
-### IT-MODEL-009: 画像: 検出失敗が続いても、モデルの読み込み失敗とは扱わない
+### IT-MODEL-009: Image: repeated detection failures are not treated as a model load failure
 
-- 対象: ImageDetector、useDetectorWorker
-- 観点: 障害時の挙動
-- 前提: 画像モード
-- 手順: 検出エラーを `DETECT_ERROR_LIMIT` + 1 回返す
-- 期待結果:
-  - MSG-E07 だけが表示され、MSG-E01 は出ない
-  - ファイルを選べる
+- Target: ImageDetector, useDetectorWorker
+- Aspect: Behavior on failure
+- Precondition: image mode
+- Steps: return a detection error `DETECT_ERROR_LIMIT` + 1 times, selecting an image again each time
+- Expected results:
+  - Only MSG-E07 is shown; MSG-E01 does not appear
+  - A file can be selected
+
+### IT-MODEL-010: Image: when another image is selected during detection, ignores the previous image's results and errors
+
+- Target: ImageDetector
+- Aspect: Asynchronous
+- Precondition: detecting image A
+- Steps: select image B, then return A's result, A's error and B's result, in that order
+- Expected results:
+  - A's result and error are not shown, and "Detecting…" stays
+  - Only B's result is shown

@@ -1,5 +1,5 @@
 // @vitest-environment node
-// 結合テスト: IT-GAL-017 ファイル名重複時の ZIP 内の名前（blob → buildZip → unzipSync のデータ受け渡し）
+// Integration test: IT-GAL-017 Names in the ZIP when file names are duplicated (data passed from blob → buildZip → unzipSync)
 import { unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { buildZip } from '../../src/lib/zip';
@@ -12,15 +12,15 @@ const item = (id: string, bytes: number[]): GalleryItem => ({
   label: 'a',
   confidence: 0.9,
   capturedAt: Date.UTC(2026, 11, 4),
-  fileName: 'a.jpg', // 3件とも同一ファイル名
+  fileName: 'a.jpg', // all 3 have the same file name
   width: 1,
   height: 1,
 });
 
-describe('ZIP のファイル名重複', () => {
-  it('IT-GAL-017 同一 fileName の3件が a.jpg / a_2.jpg / a_3.jpg として上書きされずに入る', async () => {
+describe('Duplicate file names in the ZIP', () => {
+  it('IT-GAL-017 3 items with the same fileName are stored as a.jpg / a_2.jpg / a_3.jpg without being overwritten', async () => {
     const items = [item('1', [0xff, 0xd8, 1]), item('2', [0xff, 0xd8, 2, 2]), item('3', [0xff, 0xd8, 3, 3, 3])];
-    const blob = await buildZip(items); // items は表示順（新しい順）
+    const blob = await buildZip(items); // items are in display order (newest first)
     const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
 
     expect(Object.keys(files).sort()).toEqual(['a.jpg', 'a_2.jpg', 'a_3.jpg']);

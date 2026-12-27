@@ -1,4 +1,4 @@
-// 結合テスト: モデル切り替え（IT-MODEL-001〜009）
+// Integration test: model switching (IT-MODEL-001 to 010)
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/App';
@@ -61,15 +61,15 @@ const fireImage = (event: keyof FakeImage) =>
 beforeEach(() => void installEnv());
 afterEach(() => uninstallEnv());
 
-describe('モデル切り替え', () => {
-  it('IT-MODEL-001 既定は YOLO11n で、両モデルを選べる', () => {
+describe('Model switching', () => {
+  it('IT-MODEL-001 the default is YOLO11n and both models can be selected', () => {
     render(<App />);
     expect(selector().value).toBe('11n');
     expect([...selector().options].map(o => o.text)).toEqual(['YOLOv8n', 'YOLO11n']);
     expect(FakeWorker.last.posted[0].msg).toEqual({ type: 'init', modelPath: MODELS['11n'].path, modelType: '11n' });
   });
 
-  it('IT-MODEL-002 カメラ: 切り替えで Worker が作り直され、ready まで detect を送らない', async () => {
+  it('IT-MODEL-002 camera: switching recreates the Worker, and no detect is sent before ready', async () => {
     await mountCamera();
     await cycle([CUP()]);
     const old = FakeWorker.last;
@@ -85,7 +85,7 @@ describe('モデル切り替え', () => {
     expect(next.detects).toHaveLength(1);
   });
 
-  it('IT-MODEL-003 カメラ: 追跡がリセットされ、ギャラリーと自動クロップは維持される', async () => {
+  it('IT-MODEL-003 camera: tracking is reset, and the gallery and auto-crop are kept', async () => {
     await mountCamera();
     startAutoCrop('cup');
     await cycle([CUP()]);
@@ -98,7 +98,7 @@ describe('モデル切り替え', () => {
     expect(galleryHeading()).toBe('Gallery 2 / 200');
   });
 
-  it('IT-MODEL-004 推論時間を表示し、切り替えで消す', async () => {
+  it('IT-MODEL-004 shows the inference time and clears it on a switch', async () => {
     await mountCamera();
     await tick();
     await respond({ type: 'detections', frameId: lastDetect().frameId, detections: [], inferenceMs: 123.4 });
@@ -107,16 +107,16 @@ describe('モデル切り替え', () => {
     expect(screen.getByText('Inference: –')).toBeInTheDocument();
   });
 
-  it('IT-MODEL-005 画像: 切り替え後に同じ画像を1回だけ再検出する', async () => {
+  it('IT-MODEL-005 image: re-detects the same image exactly once after a switch', async () => {
     stubImage();
     render(<App />);
     await ready();
     selectFile();
     await fireImage('onload');
     expect(FakeWorker.last.detects).toHaveLength(1);
-    await respond({ type: 'detections', detections: [CUP()], inferenceMs: 10 });
+    await respond({ type: 'detections', frameId: lastDetect().frameId, detections: [CUP()], inferenceMs: 10 });
     expect(boxes()).toBe(1);
-    // 枠は画像と同じ大きさの要素の中に描く（ファイル選択ボタンや余白を含めない）
+    // Boxes are drawn inside an element the same size as the image (excluding the file button and margins)
     const frame = document.querySelector('.overlay')!.parentElement!;
     expect(frame).toHaveClass('image-frame');
     expect([...frame.children].map(e => e.tagName)).toEqual(['IMG', 'DIV']);
@@ -126,11 +126,11 @@ describe('モデル切り替え', () => {
     expect(FakeWorker.last.detects).toHaveLength(0);
     await ready();
     expect(FakeWorker.last.detects).toHaveLength(1);
-    await respond({ type: 'detections', detections: [CUP(), CUP()], inferenceMs: 10 });
+    await respond({ type: 'detections', frameId: lastDetect().frameId, detections: [CUP(), CUP()], inferenceMs: 10 });
     expect(boxes()).toBe(2);
   });
 
-  it('IT-MODEL-006 読み込みに失敗しても、別のモデルを選べば復帰する', async () => {
+  it('IT-MODEL-006 after a load failure, selecting another model recovers', async () => {
     render(<App />);
     await switchTo('v8n');
     await respond({ type: 'error', phase: 'init', message: 'HTTP 404' });
@@ -141,7 +141,7 @@ describe('モデル切り替え', () => {
     expect(document.querySelector<HTMLInputElement>('input[type=file]')!.disabled).toBe(false);
   });
 
-  it('IT-MODEL-007 画像: モデル読み込み中に画像の準備ができたら、ready の後に1回だけ検出する', async () => {
+  it('IT-MODEL-007 image: if the image becomes ready while the model is loading, detects exactly once after ready', async () => {
     stubImage();
     render(<App />);
     await ready();
@@ -153,13 +153,13 @@ describe('モデル切り替え', () => {
     expect(FakeWorker.last.detects).toHaveLength(1);
   });
 
-  it('IT-MODEL-008 画像: 開けない画像を選ぶと前の結果を消し、切り替えても再検出しない', async () => {
+  it('IT-MODEL-008 image: selecting an image that cannot be opened clears the previous result, and switching does not re-detect', async () => {
     stubImage();
     render(<App />);
     await ready();
     selectFile();
     await fireImage('onload');
-    await respond({ type: 'detections', detections: [CUP()] });
+    await respond({ type: 'detections', frameId: lastDetect().frameId, detections: [CUP()] });
     expect(boxes()).toBe(1);
     selectFile();
     await fireImage('onerror');
@@ -170,14 +170,41 @@ describe('モデル切り替え', () => {
     expect(FakeWorker.last.detects).toHaveLength(0);
   });
 
-  it('IT-MODEL-009 画像: 検出失敗が続いても、モデルの読み込み失敗とは扱わない', async () => {
+  it('IT-MODEL-009 image: repeated detection failures are not treated as a model load failure', async () => {
+    stubImage();
     render(<App />);
     await ready();
     for (let i = 0; i < DETECT_ERROR_LIMIT + 1; i++) {
-      await respond({ type: 'error', phase: 'detect', message: 'boom' });
+      selectFile();
+      await fireImage('onload');
+      await respond({ type: 'error', phase: 'detect', frameId: lastDetect().frameId, message: 'boom' });
     }
     expect(screen.getByText(MESSAGES.E07)).toBeInTheDocument();
     expect(screen.queryByText(MESSAGES.E01)).toBeNull();
     expect(document.querySelector<HTMLInputElement>('input[type=file]')!.disabled).toBe(false);
+  });
+
+  it('IT-MODEL-010 image: when another image is selected during detection, ignores the previous results and errors', async () => {
+    stubImage();
+    render(<App />);
+    await ready();
+    selectFile();
+    await fireImage('onload');
+    const first = lastDetect().frameId;
+    selectFile();
+    expect(screen.queryByText('Detecting…')).toBeNull();
+    await fireImage('onload');
+    const second = lastDetect().frameId;
+    expect(second).not.toBe(first);
+
+    await respond({ type: 'detections', frameId: first, detections: [CUP()] });
+    await respond({ type: 'error', phase: 'detect', frameId: first, message: 'boom' });
+    expect(boxes()).toBe(0);
+    expect(screen.queryByText(MESSAGES.E07)).toBeNull();
+    expect(screen.getByText('Detecting…')).toBeInTheDocument();
+
+    await respond({ type: 'detections', frameId: second, detections: [CUP(), CUP()] });
+    expect(boxes()).toBe(2);
+    expect(screen.queryByText('Detecting…')).toBeNull();
   });
 });

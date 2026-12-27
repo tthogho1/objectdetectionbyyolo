@@ -168,6 +168,21 @@ mod tests {
     }
 
     #[test]
+    fn ut_model_003_accepts_non_square_input() {
+        for (model_type, file) in [
+            ("v8n", "yolov8n.safetensors"),
+            ("11n", "yolo11n.safetensors"),
+        ] {
+            let model = load(model_type, file);
+            for (w, h) in [(640, 360), (360, 640), (2000, 1)] {
+                let gray = vec![114u8; (w * h * 4) as usize];
+                let result = model.detect(&gray, w, h, 0.25, 0.45);
+                assert!(result.is_ok(), "UT-MODEL-003: {model_type} {w}x{h}");
+            }
+        }
+    }
+
+    #[test]
     fn ut_model_002_rejects_unknown_type_and_wrong_weights() {
         let weights = std::fs::read("../web/public/yolov8n.safetensors").unwrap();
         assert!(Model::load("v5", &weights).is_err(), "UT-MODEL-002");

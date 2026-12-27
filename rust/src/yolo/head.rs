@@ -183,3 +183,39 @@ impl DetectionHead {
         Tensor::cat(&[boxes, candle_nn::ops::sigmoid(&classes)?], 1)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use candle_core::Device;
+
+    #[test]
+    fn ut_anchor_001_orders_non_square_grid_by_row() {
+        let map = |h, w| Tensor::zeros((1, 1, h, w), DType::F32, &Device::Cpu).unwrap();
+        let (points, strides) =
+            make_anchors(&map(2, 3), &map(1, 2), &map(1, 1), (8, 16, 32), 0.5).unwrap();
+        assert_eq!(
+            points.to_vec2::<f32>().unwrap(),
+            [
+                // 2 rows x 3 columns, as (x, y)
+                [0.5, 0.5],
+                [1.5, 0.5],
+                [2.5, 0.5],
+                [0.5, 1.5],
+                [1.5, 1.5],
+                [2.5, 1.5],
+                // 1 x 2
+                [0.5, 0.5],
+                [1.5, 0.5],
+                // 1 x 1
+                [0.5, 0.5],
+            ],
+            "UT-ANCHOR-001"
+        );
+        assert_eq!(
+            strides.flatten_all().unwrap().to_vec1::<f32>().unwrap(),
+            [8., 8., 8., 8., 8., 8., 16., 16., 32.],
+            "UT-ANCHOR-001"
+        );
+    }
+}

@@ -1,328 +1,328 @@
-# 基本設計書：カメラ検出オブジェクトの自動クロップ機能
+# Basic design: automatic cropping of objects detected by the camera
 
-- 作成日: 2026-12-04
-- 対象: objectdetectionbyyolo（YOLOv8n / YOLO11n × Rust/Candle → WebAssembly × React）
-- 入力資料: `docs/specs/requirements-definition.md`（承認済み）
-- ステータス: 承認済み（2026-12-04）
-- 更新: 2026-12-05 実装結果を反映（`changes/20261205-auto-crop/`）
-- 更新: 2026-12-26 YOLO11n の追加とモデル切り替えを反映（`changes/20261226-yolo11-model-switch/`）
+- Created: 2026-12-04
+- Target: objectdetectionbyyolo (YOLOv8n / YOLO11n × Rust/Candle → WebAssembly × React)
+- Input: `docs/specs/requirements-definition.md` (approved)
+- Status: Approved (2026-12-04)
+- Updated: 2026-12-05, reflects the implementation (`changes/20261205-auto-crop/`)
+- Updated: 2026-12-26, reflects the addition of YOLO11n and model switching (`changes/20261226-yolo11-model-switch/`)
 
 ---
 
-## 0. システム概要
+## 0. System overview
 
-既存の「ブラウザ内リアルタイム物体検出アプリ」の Live Camera モードに、**指定クラスの自動クロップ・ギャラリー・ダウンロード**を追加する。
+Adds **auto-crop for selected classes, a gallery and downloads** to the Live Camera mode of the existing in-browser real-time object detection app.
 
-- 推論は今までどおり Web Worker 上の Rust/WASM（YOLO11n / YOLOv8n）で行う。自動クロップの追加では Rust/WASM の推論処理は変更していない。モデル切り替え（F-12）で推論部を分割し、YOLO11n を追加した
-- 追加する処理（対象クラスの絞り込み・しきい値判定・新規出現の判定・切り抜き・JPEG 化・ZIP 作成・ダウンロード）は、すべて**メインスレッドの TypeScript**で実装する
-- サーバーは静的ファイルを配信するだけ。画像は一切サーバーへ送らない
+- Inference still runs in Rust/WASM (YOLO11n / YOLOv8n) in a Web Worker. Adding auto-crop did not change the Rust/WASM inference code. Model switching (F-12) split up the inference code and added YOLO11n
+- All added processing (filtering by target class, threshold check, new-appearance check, cropping, JPEG encoding, ZIP creation, download) is implemented in **TypeScript on the main thread**
+- The server only serves static files. Images are never sent to it
 
-### 0-1. 設計方針
+### 0-1. Design principles
 
-| 方針 | 内容 | 根拠（要件） |
+| Principle | Description | Basis (requirement) |
 | --- | --- | --- |
-| 自動クロップでは Rust/WASM の推論処理を変更しない | しきい値の絞り込みは TS 側で行う。Rust 側の conf 0.25 はそのまま「下限」として使う（UI のしきい値の下限も 0.25） | F-04、変更範囲の最小化 |
-| 判定ロジックは純粋関数にする | トラッキング・ファイル名生成・座標変換は React に依存しない関数にし、vitest で単体テストできるようにする | テスト方針（1-5） |
-| 同じフレームから切り抜く | 推論に送るフレームと同時に、元解像度の `ImageBitmap` を保持し、検出結果と `frameId` で対応付ける | 4-3 (2) |
-| 画像はメモリだけに持つ | クロップ画像は `Blob`（JPEG）で持ち、ストレージには書かない | 4-4、5-3-2 |
-| ライブラリは同一オリジンから配信する | fflate を npm からバンドルする。CDN は使わない | 5-3-2 |
+| Auto-crop does not change the Rust/WASM inference code | Threshold filtering is done on the TS side. The conf 0.25 on the Rust side stays as the "lower bound" (the UI threshold also starts at 0.25) | F-04, keeping the change small |
+| Decision logic is written as pure functions | Tracking, file name generation and coordinate conversion are functions that do not depend on React, so they can be unit tested with vitest | Test policy (1-5) |
+| Crop from the same frame | When a frame is sent for inference, the full-resolution `ImageBitmap` is kept as well and matched to the detection result by `frameId` | 4-3 (2) |
+| Keep images in memory only | Crops are held as `Blob` (JPEG) and never written to storage | 4-4, 5-3-2 |
+| Serve libraries from the same origin | fflate is bundled from npm. No CDN is used | 5-3-2 |
 
 ---
 
-## 1. アーキテクチャ設計
+## 1. Architecture design
 
-### 1-1. システム構成
+### 1-1. System configuration
 
 ```mermaid
 graph TB
-  subgraph Host[HF Space / Docker :7860（静的配信のみ）]
-    Static[React ビルド成果物<br/>index.html / JS（fflate 同梱）/ CSS]
-    Wasm[WASM モジュール<br/>yolo_wasm_bg.wasm]
-    Model[モデル重み<br/>yolo11n.safetensors 約5.3MB（初期値）<br/>yolov8n.safetensors 約6.4MB]
+  subgraph Host[HF Space / Docker :7860 - static files only]
+    Static[React build output<br/>index.html / JS with fflate bundled / CSS]
+    Wasm[WASM module<br/>yolo_wasm_bg.wasm]
+    Model[Model weights<br/>yolo11n.safetensors about 5.3MB, default<br/>yolov8n.safetensors about 6.4MB]
   end
 
-  subgraph Browser[利用者のブラウザ]
-    subgraph MainThread[メインスレッド（React）]
-      CamCtl[カメラ制御<br/>getUserMedia / 前面・背面切替]
-      Loop[フレームループ<br/>推論用縮小 + 元解像度 ImageBitmap 保持]
-      AutoCrop[自動クロップ<br/>クラス・しきい値フィルタ → トラッカー → 切り抜き]
-      Gallery[ギャラリー<br/>Blob + Object URL]
-      Zip[ZIP 作成（fflate）/ ダウンロード]
+  subgraph Browser[User's browser]
+    subgraph MainThread[Main thread - React]
+      CamCtl[Camera control<br/>getUserMedia / front-rear switching]
+      Loop[Frame loop<br/>downscale for inference + keep full-resolution ImageBitmap]
+      AutoCrop[Auto-crop<br/>class and threshold filter → tracker → crop]
+      Gallery[Gallery<br/>Blob + Object URL]
+      Zip[ZIP creation with fflate / download]
     end
-    Worker[Web Worker<br/>Rust/WASM 推論]
-    Cam[カメラデバイス]
+    Worker[Web Worker<br/>Rust/WASM inference]
+    Cam[Camera device]
   end
 
-  Browser -->|初回のみ HTTPS GET| Host
+  Browser -->|HTTPS GET, first load only| Host
   Cam --> CamCtl --> Loop
-  Loop -->|detect（RGBA 転送, frameId）| Worker
-  Worker -->|detections（frameId）| Loop
+  Loop -->|detect: RGBA transfer, frameId| Worker
+  Worker -->|detections: frameId| Loop
   Loop --> AutoCrop --> Gallery --> Zip
 ```
 
-### 1-2. ソフトウェア構成
+### 1-2. Software configuration
 
-| コンポーネント | 製品・技術 | バージョン | 役割 | 変更 |
+| Component | Product / technology | Version | Role | Change |
 | --- | --- | --- | --- | --- |
-| フロントエンド | React | 18.x | UI・カメラ制御・自動クロップ・ギャラリー | 変更 |
-| ビルドツール | Vite（vite-plugin-wasm / vite-plugin-top-level-await） | 5.x | バンドル・開発サーバー | なし |
-| ZIP 作成 | fflate | 0.8.x | ギャラリーを ZIP にまとめる（無圧縮 store） | **追加** |
-| 推論エンジン | Rust + Candle | Rust stable | YOLO11n / YOLOv8n の前処理・推論・NMS | 変更（YOLO11n を追加） |
-| WASM ブリッジ | wasm-bindgen / wasm-pack / serde-wasm-bindgen | — | Rust 関数の公開 | なし |
-| 並列実行 | Web Worker（module worker） | — | 推論を UI から分離する | 変更（エラー通知・frameId を追加） |
-| 配信 | Docker + `serve`（HF Space, Docker SDK） | — | 静的配信（7860） | 変更（`serve.json` でセキュリティヘッダーを付ける） |
+| Front end | React | 18.x | UI, camera control, auto-crop, gallery | Change |
+| Build tool | Vite (vite-plugin-wasm / vite-plugin-top-level-await) | 5.x | Bundling and development server | None |
+| ZIP creation | fflate | 0.8.x | Packs the gallery into a ZIP (uncompressed, store) | **Added** |
+| Inference engine | Rust + Candle | Rust stable | Preprocessing, inference and NMS for YOLO11n / YOLOv8n | Changed (YOLO11n added) |
+| WASM bridge | wasm-bindgen / wasm-pack / serde-wasm-bindgen | — | Exposes the Rust functions | None |
+| Parallel execution | Web Worker (module worker) | — | Separates inference from the UI | Changed (error notification and frameId added) |
+| Serving | Docker + `serve` (HF Space, Docker SDK) | — | Serves static files (7860) | Changed (security headers added through `serve.json`) |
 
-### 1-3. ネットワーク構成
+### 1-3. Network configuration
 
 ```mermaid
 graph LR
-  User[利用者のブラウザ] -->|HTTPS 443<br/>初回の HTML/JS/WASM/モデル取得のみ| HF[Hugging Face Space<br/>リバースプロキシ]
-  HF -->|HTTP 7860| Container[Docker コンテナ<br/>serve（静的配信）]
-  User -.->|カメラ映像・クロップ画像・ZIP は送信しない| X[外部 / サーバー]
+  User[User's browser] -->|HTTPS 443<br/>only the first download of HTML/JS/WASM/model| HF[Hugging Face Space<br/>reverse proxy]
+  HF -->|HTTP 7860| Container[Docker container<br/>serve - static files]
+  User -.->|camera video, crops and ZIPs are never sent| X[Outside / servers]
 ```
 
-- 通信は初回ロードだけ。ページを読み込んだ後は、サーバーが止まっても検出・クロップ・ダウンロードを使える（要件 5-1-2）
-- 本番でも COOP / COEP ヘッダーを付ける（要件 5-3-3）。`serve` は標準では付けないため、`web/public/serve.json` に `headers` を定義する（ビルドで `dist/` にコピーされる）
+- Network traffic happens only on the first load. Once the page has loaded, detection, cropping and downloads keep working even if the server stops (requirement 5-1-2)
+- COOP / COEP headers are also set in production (requirement 5-3-3). `serve` does not add them by default, so `headers` are defined in `web/public/serve.json` (copied to `dist/` by the build)
 
-### 1-4. アプリケーション機能構成
+### 1-4. Application functions
 
-既存機能（E-xx）と、今回追加・変更する機能を示す。
+Lists the existing functions (E-xx) and the functions added or changed this time.
 
-| ID | 機能名 | 概要 | 実装方式 | 対応要件 |
+| ID | Function | Summary | Implementation | Requirement |
 | --- | --- | --- | --- | --- |
-| E-01 | モデル初期化 | WASM とモデルを読み込む。失敗時は画面にエラーを出す（**変更**） | Worker + WASM | 5-1-2 |
-| E-02 | カメラリアルタイム検出 | フレームごとに検出し、ボックスを重ねて表示する | 画面 + Worker | — |
-| E-03 | 静止画検出・切り出し表示 | 既存のまま | 画面 + Worker | 4-3 (4) |
-| M-01 | 対象クラス選択 | COCO 80 クラスを検索付きチェックリストで複数選ぶ。全選択・全解除 | 画面 | F-01 |
-| M-02 | 自動クロップ制御 | 開始/停止の切り替えと状態表示 | 画面 | F-02 |
-| M-03 | 新規出現判定 | クラス・しきい値で絞った検出を IoU トラッカーにかけ、新しい物体を見つける | TS（純粋関数） | F-03、F-04 |
-| M-04 | 切り抜き・JPEG 化 | 元解像度フレームから bbox を切り抜き、JPEG Blob にする | TS（Canvas API） | F-03、4-3 (2) |
-| M-05 | しきい値設定 | スライダー（0.25〜0.95）で変更し、即時反映する | 画面 | F-04 |
-| M-06 | ギャラリー | 一覧表示・件数・個別削除・全削除・上限管理 | 画面 + 状態管理 | F-05、F-06、F-11 |
-| M-07 | ダウンロード | 個別ダウンロード、ZIP 一括ダウンロード | TS（fflate） | F-07、F-08 |
-| M-08 | カメラ切り替え | 前面/背面を切り替える。カメラが1台なら非表示 | 画面 + getUserMedia | F-09 |
-| M-09 | 離脱警告 | ギャラリーが空でない間は `beforeunload` で警告する | ブラウザ API | F-10 |
-| M-10 | プライバシー表示 | 「画像は端末内で処理され、送信されません」を常に表示する | 画面 | 5-3-2 |
+| E-01 | Model initialization | Loads the WASM and the model. Shows an error on screen if that fails (**changed**) | Worker + WASM | 5-1-2 |
+| E-02 | Real-time camera detection | Detects on every frame and overlays the boxes | UI + Worker | — |
+| E-03 | Still-image detection and crop display | Unchanged | UI + Worker | 4-3 (4) |
+| M-01 | Target class selection | Selects one or more of the 80 COCO classes from a searchable checklist. Select all / clear | UI | F-01 |
+| M-02 | Auto-crop control | Start/stop toggle and status display | UI | F-02 |
+| M-03 | New-appearance check | Runs detections filtered by class and threshold through an IoU tracker to find new objects | TS (pure functions) | F-03, F-04 |
+| M-04 | Cropping and JPEG encoding | Cuts the bbox out of the full-resolution frame and makes a JPEG Blob | TS (Canvas API) | F-03, 4-3 (2) |
+| M-05 | Threshold setting | Changed with a slider (0.25 to 0.95), applied immediately | UI | F-04 |
+| M-06 | Gallery | List, count, individual deletion, delete all, limit management | UI + state management | F-05, F-06, F-11 |
+| M-07 | Download | Individual download, bulk ZIP download | TS (fflate) | F-07, F-08 |
+| M-08 | Camera switching | Switches between front and rear. Hidden when there is only one camera | UI + getUserMedia | F-09 |
+| M-09 | Leave warning | Warns through `beforeunload` while the gallery is not empty | Browser API | F-10 |
+| M-10 | Privacy notice | Always shows that images are processed on the device and never uploaded | UI | 5-3-2 |
 
-### 1-5. 技術スタック
+### 1-5. Tech stack
 
-プロジェクト固有のツール選定の正本とする（CLAUDE.md には書かない）。
+This is the authoritative list of project-specific tools (it is not repeated in CLAUDE.md).
 
-| 区分 | 採用技術 | 備考 |
+| Category | Technology | Notes |
 | --- | --- | --- |
-| 言語 | TypeScript 5 / Rust stable | |
-| フロントエンド | React 18 + Vite 5 | 状態管理は React 標準（`useReducer` / `useState` / カスタムフック）。追加の状態管理ライブラリは使わない |
-| 推論 | Candle（Rust）→ WebAssembly（wasm-pack `--target web`） | 出力先 `web/pkg` |
-| ZIP 作成 | fflate 0.8.x | `zipSync` + `level: 0`（JPEG は圧縮済みのため store） |
-| データストア | なし（メモリ上だけ） | localStorage / IndexedDB / Cookie は使わない |
-| 単体テスト（推論側） | cargo-test | 既存 Rust の前処理・NMS・デコード（今回は回帰確認のみ） |
-| 単体・結合テスト（画面側） | vitest 2 + React Testing Library 16 + jsdom 25 | トラッカー・ファイル名・座標変換・ギャラリー reducer・コンポーネント。jsdom の Blob は `arrayBuffer` を持たないため、ZIP のテストは Node 環境で実行する |
-| 総合テスト | Playwright（`@playwright/test` 1.x） | 初回は `npx playwright install chromium` でブラウザを入れる。Chromium の偽カメラ（`--use-fake-device-for-media-stream` / `--use-file-for-fake-video-capture`）で、検出→クロップ→ダウンロードの流れを確認する |
-| 型検査 / Lint / フォーマッタ | tsc（`npm run build`）/ rustfmt / `cargo check --target wasm32-unknown-unknown` | |
-| 脆弱性検査 | `npm audit` / `cargo audit` | リリース前に手動で実行する。High 以上を残さない |
-| CI / デプロイ | CI なし。HF Space の Docker ビルドでデプロイする | テストはローカルで実行する |
+| Language | TypeScript 5 / Rust stable | |
+| Front end | React 18 + Vite 5 | State management uses standard React (`useReducer` / `useState` / custom hooks). No additional state management library |
+| Inference | Candle (Rust) → WebAssembly (wasm-pack `--target web`) | Output goes to `web/pkg` |
+| ZIP creation | fflate 0.8.x | `zipSync` + `level: 0` (store, because JPEG is already compressed) |
+| Data store | None (memory only) | localStorage / IndexedDB / cookies are not used |
+| Unit tests (inference side) | cargo-test | Existing Rust preprocessing, NMS and decoding (regression check only this time) |
+| Unit and integration tests (UI side) | vitest 2 + React Testing Library 16 + jsdom 25 | Tracker, file names, coordinate conversion, gallery reducer, components. jsdom's Blob has no `arrayBuffer`, so the ZIP tests run in the Node environment |
+| System tests | Playwright (`@playwright/test` 1.x) | The first time, install the browser with `npx playwright install chromium`. Uses Chromium's fake camera (`--use-fake-device-for-media-stream` / `--use-file-for-fake-video-capture`) to check the detect → crop → download flow |
+| Type check / lint / formatter | tsc (`npm run build`) / rustfmt / `cargo check --target wasm32-unknown-unknown` | |
+| Vulnerability scan | `npm audit` / `cargo audit` | Run manually before release. Nothing rated High or above may remain |
+| CI / deployment | No CI. Deployed by the HF Space Docker build | Tests are run locally |
 
 ---
 
-## 2. 画面設計
+## 2. Screen design
 
-### 2-1. 画面一覧
+### 2-1. Screen list
 
-ページは1つで、モードの切り替えで表示を変える（既存方式）。今回は SCR-01 を拡張する。
+There is one page, and switching modes changes what it shows (existing approach). This work extends SCR-01.
 
-| ID | 画面名 | 概要 | 遷移元 | 遷移先 |
+| ID | Screen | Summary | From | To |
 | --- | --- | --- | --- | --- |
-| SCR-01 | カメラ検出・自動クロップ画面 | カメラ映像の検出表示に、自動クロップの操作パネルとギャラリーを追加する | SCR-02 | SCR-02 |
-| SCR-02 | 画像検出画面（初期表示） | 既存のまま | — | SCR-01 |
-| DLG-01 | 全削除の確認 | `window.confirm`「ギャラリーの N 枚をすべて削除しますか？」 | SCR-01 | SCR-01 |
-| DLG-02 | 離脱確認 | ブラウザ標準の `beforeunload` ダイアログ | SCR-01（リロード・タブを閉じる） | — |
-| DLG-03 | モード切り替えの確認 | ギャラリーが空でないときに Upload Image へ切り替えようとしたら `window.confirm`「ギャラリーの画像は削除されます。切り替えますか？」 | SCR-01 | SCR-02 |
+| SCR-01 | Camera detection and auto-crop screen | Adds the auto-crop control panel and the gallery to the camera detection view | SCR-02 | SCR-02 |
+| SCR-02 | Image detection screen (initial view) | Unchanged | — | SCR-01 |
+| DLG-01 | Confirm delete all | `window.confirm` "Delete all N images?" | SCR-01 | SCR-01 |
+| DLG-02 | Confirm leaving | The browser's standard `beforeunload` dialog | SCR-01 (reload / close tab) | — |
+| DLG-03 | Confirm mode switch | When the user tries to switch to Upload Image while the gallery is not empty: `window.confirm` "Switching modes will discard N images in the gallery. Continue?" | SCR-01 | SCR-02 |
 
-> 初期表示は今までどおり SCR-02 とする。カメラ権限は、利用者が Live Camera を選んだときに初めて要求する（要件 5-3-1）。
-> DLG-03 はレビューで追加した。モードを切り替えると SCR-01 がアンマウントされてギャラリーが消えるため、F-10 と同じ理由で確認を出す。
+> The initial view is still SCR-02. Camera permission is requested only when the user first selects Live Camera (requirement 5-3-1).
+> DLG-03 was added in review. Switching modes unmounts SCR-01 and loses the gallery, so a confirmation is shown for the same reason as F-10.
 
-### 2-2. 画面遷移
+### 2-2. Screen transitions
 
 ```mermaid
 flowchart LR
-  SCR02[SCR-02 画像検出画面<br/>初期表示] -->|Live Camera ボタン| SCR01[SCR-01 カメラ検出・自動クロップ画面]
-  SCR01 -->|Upload Image ボタン<br/>ギャラリーが空| SCR02
-  SCR01 -->|Upload Image ボタン<br/>ギャラリーあり| DLG03{DLG-03 切り替え確認}
-  DLG03 -->|OK：ギャラリー破棄| SCR02
-  DLG03 -->|キャンセル| SCR01
-  SCR01 -->|全削除ボタン| DLG01{DLG-01 全削除確認}
-  DLG01 -->|OK / キャンセル| SCR01
-  SCR01 -.->|リロード・タブを閉じる<br/>ギャラリーあり| DLG02{DLG-02 離脱確認}
-  SCR01 -->|カメラエラー時の案内リンク| SCR02
+  SCR02[SCR-02 Image detection screen<br/>initial view] -->|Live Camera button| SCR01[SCR-01 Camera detection and auto-crop screen]
+  SCR01 -->|Upload Image button<br/>gallery empty| SCR02
+  SCR01 -->|Upload Image button<br/>gallery not empty| DLG03{DLG-03 Confirm switch}
+  DLG03 -->|OK: discard gallery| SCR02
+  DLG03 -->|Cancel| SCR01
+  SCR01 -->|Delete all button| DLG01{DLG-01 Confirm delete all}
+  DLG01 -->|OK / Cancel| SCR01
+  SCR01 -.->|reload / close tab<br/>gallery not empty| DLG02{DLG-02 Confirm leaving}
+  SCR01 -->|link shown on camera error| SCR02
 ```
 
-### 2-3. 画面仕様
+### 2-3. Screen specifications
 
-#### SCR-01: カメラ検出・自動クロップ画面
+#### SCR-01: Camera detection and auto-crop screen
 
-**レイアウト**
+**Layout**
 
-- PC（幅 900px 以上）: 左にカメラ映像、右に操作パネル。ギャラリーはその下に全幅で表示する
-- スマホ（幅 900px 未満）: 縦に「カメラ映像 → 操作パネル → ギャラリー」の順に並べる。クラス選択は折りたたみ式にする
+- PC (900px or wider): camera video on the left, control panel on the right. The gallery spans the full width below them
+- Phone (narrower than 900px): stacked in the order camera video → control panel → gallery. Class selection is collapsible
 
 ```
 ┌───────────────────────────────────────────────────────────────┐
-│ YOLO WASM Object Detection      🔒 画像は端末内で処理され送信されません │
+│ YOLO WASM Object Detection   🔒 Processed on device, not sent │
 │ [Live Camera] [Upload Image]                                  │
 │ Model [YOLO11n ▼]  Inference: 332 ms                          │
 ├──────────────────────────────┬────────────────────────────────┤
-│                              │ 状態: ● 収集中（12 FPS）           │
-│      カメラ映像               │ [■ 自動クロップ停止]  [⟲ カメラ切替] │
-│      + 検出ボックス           │ しきい値 0.50 ──●──────          │
-│                              │ 対象クラス（2）[全選択][全解除]     │
-│                              │ 🔍[検索…]                         │
-│                              │ ☑ cup ☑ bottle ☐ person …        │
+│                              │ ● Collecting  12.0 FPS         │
+│      Camera video            │ [■ Stop auto-crop]  [⟲ Switch] │
+│      + detection boxes       │ Threshold 0.50 ──●──────       │
+│                              │ Target classes (2) [All][Clear]│
+│                              │ 🔍[Search…]                    │
+│                              │ ☑ cup ☑ bottle ☐ person …      │
 ├──────────────────────────────┴────────────────────────────────┤
-│ ギャラリー 37 / 200 枚     [ZIP で一括ダウンロード] [すべて削除]    │
-│ ┌────┐┌────┐┌────┐┌────┐                                       │
-│ │img ││img ││img ││img │  cup 87% 15:30:12  [⬇][✕]              │
-│ └────┘└────┘└────┘└────┘                                       │
+│ Gallery 37 / 200          [Download all (ZIP)] [Delete all]   │
+│ ┌────┐┌────┐┌────┐┌────┐                                      │
+│ │img ││img ││img ││img │  cup 87% 15:30:12  [⬇][✕]            │
+│ └────┘└────┘└────┘└────┘                                      │
 └───────────────────────────────────────────────────────────────┘
 ```
 
-**表示項目**
+**Displayed items**
 
-| 項目名 | 種別 | 説明 | 入力チェック・制約 |
+| Item | Type | Description | Input checks / constraints |
 | --- | --- | --- | --- |
-| プライバシー表示 | テキスト | 「画像はすべてお使いの端末内で処理され、送信されません」。全モードのヘッダーに出す | — |
-| モデル選択 | select | YOLO11n（初期値）/ YOLOv8n。全モードのヘッダーに出す（F-12） | 選択肢のみ |
-| 推論時間 | テキスト | 直近の推論にかかった時間（ms）。モデル・モードの切り替え直後は「–」 | — |
-| カメラ映像 | video | 選択中カメラの映像。`object-fit: contain` で表示し、コンテナの縦横比を映像に合わせる（ボックスとずれないようにするため） | — |
-| 検出ボックス | オーバーレイ | 全クラスのボックスを表示する（要件 4-3 (4)）。対象クラスでしきい値以上のものは**色を変えて強調**する | — |
-| 状態表示 | テキスト | `モデル読み込み中…` / `停止中` / `● 収集中` / `上限に達しました` / エラー文 | — |
-| FPS 表示 | テキスト | 直近1秒の推論回数（O-06） | — |
-| 自動クロップボタン | トグルボタン | 開始/停止。モデル準備前・対象クラス0件・上限到達時は**開始できない**（無効表示と理由を出す） | 対象クラス ≥ 1、件数 < 200 |
-| カメラ切替ボタン | ボタン | 前面/背面を切り替える。`videoinput` が2台未満なら表示しない | — |
-| しきい値スライダー | range | 0.25〜0.95、0.05刻み、初期値 0.50。値を横に表示する | 範囲外は不可（range で担保） |
-| 対象クラス一覧 | チェックボックス群 | COCO 80 クラス。検索欄で部分一致の絞り込み。選択数をタイトルに表示 | — |
-| 全選択 / 全解除 | ボタン | 検索で絞り込み中は、表示中のクラスだけを対象にする | — |
-| ギャラリー件数 | テキスト | `N / 200 枚` | — |
-| ZIP 一括ダウンロード | ボタン | 0件のときと作成中は無効。作成中は「ZIP 作成中…」と表示する | 件数 ≥ 1 |
-| すべて削除 | ボタン | DLG-01 を出してから全削除する。0件のときは無効 | 件数 ≥ 1 |
-| ギャラリーカード | img + テキスト + ボタン | サムネイル（Object URL）、クラス名、信頼度%、取得時刻（HH:mm:ss）、[ダウンロード] [削除]。新しい順に並べる | — |
-| 上限通知 | バナー | 「上限（200枚）に達したため自動クロップを停止しました。ダウンロードまたは削除してください」 | — |
-| カメラエラー | バナー | 権限拒否・カメラなし・使用中などの理由と、「画像アップロードを使う」リンク（SCR-02 へ） | — |
+| Privacy notice | Text | "All images are processed on your device and never uploaded." Shown in the header in every mode | — |
+| Model selection | select | YOLO11n (default) / YOLOv8n. Shown in the header in every mode (F-12) | Listed options only |
+| Inference time | Text | Time taken by the latest inference (ms). "–" right after switching the model or mode | — |
+| Camera video | video | Video from the selected camera. Shown with `object-fit: contain`, and the container's aspect ratio follows the video (so the boxes do not drift) | — |
+| Detection boxes | Overlay | Shows boxes for all classes (requirement 4-3 (4)). Boxes of target classes at or above the threshold are **highlighted in a different color** | — |
+| Status display | Text | `Loading model…` / `Stopped` / `● Collecting` / `Limit reached` / error text | — |
+| FPS display | Text | Number of inferences in the last second (O-06) | — |
+| Auto-crop button | Toggle button | Start/stop. **Cannot be started** before the model is ready, with 0 target classes, or at the limit (shown disabled with the reason) | Target classes ≥ 1, count < 200 |
+| Switch camera button | Button | Switches between front and rear. Not shown when there are fewer than 2 `videoinput` devices | — |
+| Threshold slider | range | 0.25 to 0.95 in steps of 0.05, initial value 0.50. The value is shown beside it | Out-of-range values are impossible (guaranteed by the range input) |
+| Target class list | Checkbox group | 80 COCO classes. The search box filters by partial match. The title shows the number selected | — |
+| Select all / Clear | Button | While a search is active, applies only to the visible classes | — |
+| Gallery count | Text | `Gallery N / 200` | — |
+| Bulk ZIP download | Button | Disabled at 0 items and during creation. Shows "Creating ZIP…" while working | Count ≥ 1 |
+| Delete all | Button | Shows DLG-01 and then deletes everything. Disabled at 0 items | Count ≥ 1 |
+| Gallery card | img + text + buttons | Thumbnail (Object URL), class name, confidence %, capture time (HH:mm:ss), [Download] [Delete]. Newest first | — |
+| Limit notice | Banner | "Gallery limit (200) reached. Auto-crop stopped. Download or delete images to continue." | — |
+| Camera error | Banner | The reason (permission denied, no camera, in use and so on) and a "Use Upload Image" link (to SCR-02) | — |
 
-**処理内容**
+**Processing**
 
-| アクション | トリガー | 処理内容 |
+| Action | Trigger | Processing |
 | --- | --- | --- |
-| 初期化 | 画面表示 | Worker を作って `init` を送る。`ready` までは「モデル読み込み中」、`error`（phase=init）なら再読み込みの案内を出す |
-| カメラ起動 | 画面表示 / カメラ切替 | `getUserMedia({ video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } } })`。初期の `facingMode` は `environment`。起動後に `enumerateDevices` で台数を数え、切替ボタンを出すか決める |
-| フレーム送信 | `ready` 後 / 前フレームの `detections` 受信後 | ① frameId を採番する ② 自動クロップが ON なら `createImageBitmap(video)` で元解像度フレームを保持する ③ 映像を推論用キャンバス（長辺 640px、映像と同じ縦横比）に描いて RGBA を Worker に転送する。同時に処理するフレームは1枚まで |
-| 検出結果の処理 | `detections` 受信 | ボックス表示を更新する。自動クロップが ON なら、M-03 で新規出現を求め、frameId が一致する保持フレームから M-04 で切り抜く。切り抜き（非同期）の完了を待たずに次のフレームを送る。使い終わった `ImageBitmap` は `close()` する |
-| 自動クロップ開始 | 開始ボタン | トラッカーをリセットし、状態を「収集中」にする（要件 4-3 (1)：映っている物体は新規扱い） |
-| 自動クロップ停止 | 停止ボタン / 上限到達 / カメラエラー | 状態を「停止中」にし、保持フレームを解放する |
-| 対象クラス・しきい値の変更 | チェック / スライダー | すぐに反映する。トラッカーはリセットしない（ただし、選択から外したクラスの追跡は次のフレームで消える） |
-| モデル切替 | モデル選択 | Worker を終了して作り直し、選んだモデルで `init` を送る。ボックスと追跡をリセットする。ギャラリー・設定・自動クロップの ON/OFF はそのまま |
-| カメラ切替 | 切替ボタン | 今のストリームのトラックをすべて `stop()` → `facingMode` を反転して再取得 → トラッカーをリセットする。自動クロップの ON/OFF はそのまま |
-| ギャラリー追加 | 切り抜き完了 | 新しい順の先頭に追加する。追加後に 200 枚に達したら自動クロップを停止し、上限通知を出す |
-| 個別削除 | ✕ ボタン | Object URL を `revokeObjectURL` してから一覧から外す。上限通知が出ていて 200 枚未満になったら通知を消す（再開は利用者が開始ボタンで行う） |
-| すべて削除 | ボタン → DLG-01 | 全 Object URL を解放して一覧を空にする |
-| 個別ダウンロード | ⬇ ボタン | Object URL を `<a download="{ファイル名}">` でクリックする |
-| ZIP 一括ダウンロード | ボタン | 全 Blob を `ArrayBuffer` にして fflate `zipSync(level 0)` で ZIP を作り、`crops_{YYYYMMDD-HHmmss}.zip` でダウンロードする。ダウンロード後もギャラリーは消さない |
-| 離脱警告 | ギャラリー件数 ≥ 1 の間 | `beforeunload` リスナーを登録する。0件になったら解除する |
-| 後片付け | 画面のアンマウント | Worker を終了、カメラのトラックを停止、保持フレームを `close()`、全 Object URL を解放する |
+| Initialization | Screen shown | Creates the Worker and sends `init`. Shows "Loading model…" until `ready`; on `error` (phase=init), asks the user to reload |
+| Camera start | Screen shown / camera switched | `getUserMedia({ video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } } })`. The initial `facingMode` is `environment`. After starting, counts devices with `enumerateDevices` to decide whether to show the switch button |
+| Send frame | After `ready` / after the previous frame's `detections` | ① Assign a frameId ② If auto-crop is ON, keep the full-resolution frame with `createImageBitmap(video)` ③ Draw the video onto the inference canvas (long side 640px, same aspect ratio as the video) and transfer the RGBA to the Worker. At most one frame is in progress at a time |
+| Handle detection results | `detections` received | Updates the boxes. If auto-crop is ON, finds new appearances with M-03 and crops them with M-04 from the kept frame with the same frameId. The next frame is sent without waiting for the (asynchronous) crops. `ImageBitmap` objects are `close()`d when no longer needed |
+| Start auto-crop | Start button | Resets the tracker and sets the status to "● Collecting" (requirement 4-3 (1): objects already in view count as new) |
+| Stop auto-crop | Stop button / limit reached / camera error | Sets the status to "Stopped" and releases the kept frame |
+| Change target classes / threshold | Checkbox / slider | Applied immediately. The tracker is not reset (but tracks of deselected classes disappear on the next frame) |
+| Switch model | Model selection | Terminates and recreates the Worker, then sends `init` for the selected model. Resets the boxes and tracks. The gallery, settings and auto-crop ON/OFF are kept |
+| Switch camera | Switch button | `stop()`s all tracks of the current stream → flips `facingMode` and requests a new stream → resets the tracker. Auto-crop ON/OFF is kept |
+| Add to gallery | Crop finished | Added at the front, newest first. If the count reaches 200 after adding, stops auto-crop and shows the limit notice |
+| Delete one | ✕ button | Calls `revokeObjectURL` on the Object URL and removes the item from the list. If the limit notice is showing and the count drops below 200, the notice is cleared (the user restarts with the start button) |
+| Delete all | Button → DLG-01 | Releases all Object URLs and empties the list |
+| Individual download | ⬇ button | Clicks an `<a download="{file name}">` pointing at the Object URL |
+| Bulk ZIP download | Button | Turns all Blobs into `ArrayBuffer`s, builds a ZIP with fflate `zipSync(level 0)` and downloads it as `crops_{YYYYMMDD-HHmmss}.zip`. The gallery is kept after the download |
+| Leave warning | While the gallery count ≥ 1 | Registers a `beforeunload` listener. Removed when the count returns to 0 |
+| Cleanup | Screen unmounted | Terminates the Worker, stops the camera tracks, `close()`s the kept frame and releases all Object URLs |
 
-#### SCR-02: 画像検出画面
+#### SCR-02: Image detection screen
 
-ヘッダーのプライバシー表示（M-10）とモデル選択（F-12）が共通で表示される。モデルを切り替えると、表示中の画像を自動で検出し直す。検出ボックスは画像と同じ大きさの要素の中に描き、画像の幅にかかわらず位置を合わせる。
+Shares the privacy notice (M-10) and model selection (F-12) in the header. Switching the model re-detects the displayed image automatically. Detection boxes are drawn inside an element the same size as the image, so they line up at any image width.
 
 ---
 
-## 3. API設計（WASM / Worker インターフェース）
+## 3. API design (WASM / Worker interface)
 
-サーバー API はないため、`docs/specs/api/openapi.yaml` は作らない。メインスレッドと Worker 間のメッセージ、WASM 公開関数をインターフェースとして定義する。
+There is no server API, so `docs/specs/api/openapi.yaml` is not created. The messages between the main thread and the Worker and the exported WASM functions are defined as the interface.
 
-### 3-1. Worker メッセージ一覧
+### 3-1. Worker messages
 
-| 方向 | type | ペイロード | 概要 | 変更 |
+| Direction | type | Payload | Summary | Change |
 | --- | --- | --- | --- | --- |
-| Main → Worker | `init` | `{ modelPath: string, modelType: ModelId }` | WASM 初期化とモデル読み込み | **modelType を追加**（F-12） |
-| Worker → Main | `ready` | — | 推論できるようになった | なし |
-| Main → Worker | `detect` | `{ frameId: number, imageData: Uint8Array, width: number, height: number }`（buffer は transfer） | 1フレームの検出要求 | **frameId を追加**（省略可。SCR-02 は送らない） |
-| Worker → Main | `detections` | `{ frameId?: number, detections: Detection[], inferenceMs?: number }` | 検出結果。受け取った frameId をそのまま返す | **frameId、inferenceMs（推論時間）を追加** |
-| Worker → Main | `error` | `{ phase: 'init' \| 'detect', message: string, frameId?: number }` | 初期化・検出の失敗通知（今は console 出力だけなので、画面に出せるようにする） | **追加** |
+| Main → Worker | `init` | `{ modelPath: string, modelType: ModelId }` | Initialize the WASM and load the model | **modelType added** (F-12) |
+| Worker → Main | `ready` | — | Ready for inference | None |
+| Main → Worker | `detect` | `{ frameId: number, imageData: Uint8Array, width: number, height: number }` (the buffer is transferred) | Request detection for one frame | **frameId added** (optional) |
+| Worker → Main | `detections` | `{ frameId?: number, detections: Detection[], inferenceMs?: number }` | Detection results. Returns the received frameId as is | **frameId and inferenceMs (inference time) added** |
+| Worker → Main | `error` | `{ phase: 'init' \| 'detect', message: string, frameId?: number }` | Reports an initialization or detection failure (previously only logged to the console; now it can be shown on screen) | **Added** |
 
-- `detect` が失敗したときも `error` を返す。メインスレッドはそれを受けて次のフレームを送る（今は失敗するとループが止まるので、それを直す）
+- `error` is also returned when `detect` fails. The main thread then sends the next frame (previously a failure stopped the loop; this fixes that)
 
-### 3-2. WASM 公開関数
+### 3-2. Exported WASM functions
 
-| 関数 | シグネチャ | 概要 |
+| Function | Signature | Summary |
 | --- | --- | --- |
-| `init` | `init(modelPath: string, modelType: string): Promise<void>` | 重みを `fetch` してモデルを作る。`modelType` は `'v8n'` / `'11n'`。HTTP エラーや未知の種類は失敗にする |
-| `detect` | `detect(imageData: Uint8Array, width: number, height: number): Detection[]` | RGBA を推論する（conf 0.25 / IoU 0.45 固定） |
+| `init` | `init(modelPath: string, modelType: string): Promise<void>` | Fetches the weights with `fetch` and builds the model. `modelType` is `'v8n'` / `'11n'`. HTTP errors and unknown types are failures |
+| `detect` | `detect(imageData: Uint8Array, width: number, height: number): Detection[]` | Runs inference on RGBA data (fixed conf 0.25 / IoU 0.45) |
 
-**Detection 型**（Rust `lib.rs` と `web/src/types.ts` は必ず一致させる。変更なし）
+**Detection type** (Rust `lib.rs` and `web/src/types.ts` must always match; unchanged)
 
-| フィールド | 型 | 説明 |
+| Field | Type | Description |
 | --- | --- | --- |
-| bbox | `[number, number, number, number]` | `[x1, y1, x2, y2]`。入力画像のサイズで正規化した 0〜1。縦横比に関係なく、元解像度に掛け算すれば座標になる |
-| label | string | COCO-80 のクラス名 |
-| confidence | number | 0.0〜1.0 |
+| bbox | `[number, number, number, number]` | `[x1, y1, x2, y2]`. 0 to 1, normalized by the input image size. Multiply by the full resolution to get coordinates, whatever the aspect ratio |
+| label | string | COCO-80 class name |
+| confidence | number | 0.0 to 1.0 |
 
-### 3-3. 画面内モジュールの主要インターフェース（TS）
+### 3-3. Main interfaces of the UI modules (TS)
 
-詳細設計で確定させる。基本設計では責務と入出力だけを定める。
+Finalized in the detailed design. The basic design only defines responsibilities and inputs/outputs.
 
-| モジュール | 入力 | 出力 | 責務 |
+| Module | Input | Output | Responsibility |
 | --- | --- | --- | --- |
-| `filterTargets` | `Detection[]`、対象クラス集合、しきい値 | `Detection[]` | 対象クラスかつ信頼度 ≥ しきい値の検出だけを残す |
-| `Tracker.update` | 絞り込み済み `Detection[]` | 新規出現の `Detection[]` | 同クラス IoU ≥ 0.3 で対応付け、15 フレーム未検出の追跡を消す。対応がない検出を新規として返す |
-| `Tracker.reset` | — | — | 追跡をすべて消す |
-| `cropToJpeg` | `ImageBitmap`、bbox | `Promise<Blob>` | bbox を 0〜1 に収め、元解像度の座標に直して切り抜き、JPEG（0.92）にする |
-| `buildFileName` | label、取得時刻、confidence | string | 命名規則 `{label}_{YYYYMMDD-HHmmss-SSS}_{conf%}.jpg` |
-| `buildZip` | `GalleryItem[]` | `Promise<Blob>` | 全画像を ZIP（store）にする。ファイル名が重なったら `_2`, `_3` を付ける |
+| `filterTargets` | `Detection[]`, set of target classes, threshold | `Detection[]` | Keeps only detections of target classes with confidence ≥ threshold |
+| `Tracker.update` | Filtered `Detection[]` | `Detection[]` of new appearances | Matches within the same class at IoU ≥ 0.3 and drops tracks not detected for 15 frames. Returns unmatched detections as new |
+| `Tracker.reset` | — | — | Clears all tracks |
+| `cropToJpeg` | `ImageBitmap`, bbox | `Promise<Blob>` | Clamps the bbox to 0 to 1, converts it to full-resolution coordinates, crops, and encodes as JPEG (0.92) |
+| `buildFileName` | label, capture time, confidence | string | Naming rule `{label}_{YYYYMMDD-HHmmss-SSS}_{conf%}.jpg` |
+| `buildZip` | `GalleryItem[]` | `Promise<Blob>` | Packs all images into a ZIP (store). Adds `_2`, `_3` when file names collide |
 
 ---
 
-## 4. バッチ処理設計
+## 4. Batch processing design
 
-### 4-1. バッチ処理一覧
+### 4-1. Batch processes
 
-該当なし（サーバー側の定期・非同期処理はない）。
+Not applicable (there is no scheduled or asynchronous processing on the server).
 
 ---
 
-## 5. 帳票・ファイル設計
+## 5. Report and file design
 
-### 5-1. 帳票・ファイル一覧
+### 5-1. Reports and files
 
-| ID | 名称 | 出力トリガー | フォーマット | 概要 |
+| ID | Name | Output trigger | Format | Summary |
 | --- | --- | --- | --- | --- |
-| FILE-01 | モデル重み（入力） | 初期化時に読み込む | safetensors | `web/public/yolo11n.safetensors`、`web/public/yolov8n.safetensors`（Git LFS） |
-| FILE-02 | クロップ画像 | 個別ダウンロード（F-07） | JPEG（品質 0.92） | 1物体の切り抜き画像 |
-| FILE-03 | クロップ画像 ZIP | ZIP 一括ダウンロード（F-08） | ZIP（無圧縮 store） | ギャラリーの全画像 |
-| FILE-04 | 配信ヘッダー設定（内部） | デプロイ時 | JSON（`serve.json`） | 本番の COOP/COEP などのヘッダー |
+| FILE-01 | Model weights (input) | Loaded at initialization | safetensors | `web/public/yolo11n.safetensors`, `web/public/yolov8n.safetensors` (Git LFS) |
+| FILE-02 | Crop image | Individual download (F-07) | JPEG (quality 0.92) | Crop of one object |
+| FILE-03 | Crop ZIP | Bulk ZIP download (F-08) | ZIP (uncompressed, store) | All images in the gallery |
+| FILE-04 | Response header settings (internal) | On deployment | JSON (`serve.json`) | COOP/COEP and other headers for production |
 
-### 5-2. 帳票・ファイル仕様
+### 5-2. Report and file specifications
 
-#### FILE-01: モデル重み
+#### FILE-01: Model weights
 
-既存のまま（`net` / `fpn` / `head` プレフィックス、`Multiples::n()` 固定）。
+Unchanged (`net` / `fpn` / `head` prefixes, fixed to `Multiples::n()`).
 
-#### FILE-02: クロップ画像
+#### FILE-02: Crop image
 
-- ファイル名: `{label}_{YYYYMMDD-HHmmss-SSS}_{conf%}.jpg`（例: `cell-phone_20261204-153012-123_87.jpg`）
-  - `label` の空白は `-` にする。`conf%` は信頼度×100 の四捨五入した整数
-  - 時刻は**切り抜いたフレームの取得時刻**（端末のローカル時刻）
-- 画素: カメラの元解像度のフレームから bbox の範囲を切り抜く（余白なし。O-03 は今回対象外）
-- サイズ: 幅・高さとも最小 1px。bbox が画面外にはみ出た部分は画面の端で切る
+- File name: `{label}_{YYYYMMDD-HHmmss-SSS}_{conf%}.jpg` (example: `cell-phone_20261204-153012-123_87.jpg`)
+  - Spaces in `label` become `-`. `conf%` is the confidence × 100, rounded to an integer
+  - The time is **when the cropped frame was captured** (local time of the device)
+- Pixels: the bbox area cut from the camera's full-resolution frame (no margin; O-03 is out of scope this time)
+- Size: at least 1px in both width and height. Parts of the bbox outside the frame are cut off at the edge
 
-#### FILE-03: クロップ画像 ZIP
+#### FILE-03: Crop ZIP
 
-- ファイル名: `crops_{YYYYMMDD-HHmmss}.zip`（作成時刻）
-- 構成: ルート直下に FILE-02 の画像を並べる（フォルダなし）。同じ名前がある場合は拡張子の前に `_2`, `_3`… を付ける
-- 圧縮: なし（store）。JPEG は圧縮済みのため、処理時間を優先する
+- File name: `crops_{YYYYMMDD-HHmmss}.zip` (creation time)
+- Structure: FILE-02 images directly at the root (no folders). Duplicate names get `_2`, `_3`… before the extension
+- Compression: none (store). JPEG is already compressed, so speed comes first
 
-#### FILE-04: 配信ヘッダー設定
+#### FILE-04: Response header settings
 
-`web/public/serve.json` に次を定義する（`serve` が `dist/serve.json` を読む）。
+`web/public/serve.json` defines the following (`serve` reads `dist/serve.json`).
 
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cross-Origin-Embedder-Policy: require-corp`
@@ -332,173 +332,173 @@ flowchart LR
 
 ---
 
-## 6. ストレージ設計
+## 6. Storage design
 
-### 6-1. 使用ストレージ
+### 6-1. Storage used
 
-| ストレージ種別 | 製品・技術 | 用途 | 選定理由 |
+| Storage type | Product / technology | Use | Reason |
 | --- | --- | --- | --- |
-| 静的ファイル | コンテナ内ファイル / ブラウザ HTTP キャッシュ | HTML・JS・WASM・モデル重み | 既存のまま |
-| JS ヒープ（メモリ） | `Blob` / Object URL / React state | ギャラリー・設定・追跡状態 | 要件でリロード時に消えてよい（4-4）。ストレージに書かないことが要件（5-3-2） |
-| WASM リニアメモリ | Rust | 推論中のモデル・テンソル | 既存のまま |
+| Static files | Files in the container / browser HTTP cache | HTML, JS, WASM, model weights | Unchanged |
+| JS heap (memory) | `Blob` / Object URL / React state | Gallery, settings, tracking state | The requirements allow losing them on reload (4-4) and require that nothing is written to storage (5-3-2) |
+| WASM linear memory | Rust | Model and tensors during inference | Unchanged |
 
-- **使わないもの**: localStorage、sessionStorage、IndexedDB、Cookie、Cache API
-- **メモリの見積もり**: クロップ1枚は JPEG で 10〜300KB 程度（元解像度 1280×720 で全画面に近い物体が最大）。上限 200 枚で最大約 60MB と見込む。ZIP 作成時は一時的にその倍程度を使う
+- **Not used**: localStorage, sessionStorage, IndexedDB, cookies, Cache API
+- **Memory estimate**: one crop is about 10 to 300KB as JPEG (the largest being an object that nearly fills the frame at 1280×720). The limit of 200 images should give at most about 60MB. Creating a ZIP temporarily uses about twice that
 
-### 6-2. データモデル
+### 6-2. Data model
 
-永続データはない。メモリ上の主要なデータ構造を示す。
+There is no persistent data. The main in-memory data structures are shown.
 
 ```mermaid
 erDiagram
-  AUTO_CROP_SETTINGS ||--o{ GALLERY_ITEM : "条件に合った物体を追加"
-  TRACKER ||--o{ TRACK : "追跡中の物体"
-  FRAME ||--o{ DETECTION : "detect() の結果"
-  DETECTION ||--o| GALLERY_ITEM : "新規出現なら切り抜き"
+  AUTO_CROP_SETTINGS ||--o{ GALLERY_ITEM : "adds objects that match"
+  TRACKER ||--o{ TRACK : "objects being tracked"
+  FRAME ||--o{ DETECTION : "result of detect()"
+  DETECTION ||--o| GALLERY_ITEM : "cropped if newly appeared"
 
   AUTO_CROP_SETTINGS {
-    boolean enabled "自動クロップ ON/OFF"
-    stringSet targetClasses "対象クラス名（COCO-80 の部分集合）"
-    number threshold "0.25-0.95, 初期 0.50"
+    boolean enabled "auto-crop ON/OFF"
+    stringSet targetClasses "target class names (subset of COCO-80)"
+    number threshold "0.25-0.95, initial 0.50"
     string facingMode "environment / user"
   }
   FRAME {
-    number frameId PK "連番"
-    ImageBitmap bitmap "元解像度（自動クロップ ON 時のみ）"
-    number capturedAt "取得時刻 epoch ms"
+    number frameId PK "sequence number"
+    ImageBitmap bitmap "full resolution (only while auto-crop is ON)"
+    number capturedAt "capture time, epoch ms"
   }
   DETECTION {
-    numberArray bbox "x1,y1,x2,y2 正規化 0-1"
-    string label "COCO-80 クラス名"
+    numberArray bbox "x1,y1,x2,y2 normalized 0-1"
+    string label "COCO-80 class name"
     number confidence "0.0-1.0"
   }
   TRACKER {
-    number nextTrackId "追跡 ID の採番"
+    number nextTrackId "next track ID"
   }
   TRACK {
-    number trackId PK "連番"
-    string label "クラス名"
-    numberArray bbox "最後に対応した bbox"
-    number missedFrames "連続未検出フレーム数（15 で削除）"
+    number trackId PK "sequence number"
+    string label "class name"
+    numberArray bbox "last matched bbox"
+    number missedFrames "consecutive undetected frames (removed at 15)"
   }
   GALLERY_ITEM {
     string id PK "crypto.randomUUID()"
     Blob blob "JPEG"
-    string objectUrl "サムネイル・個別DL用"
-    string label "クラス名"
+    string objectUrl "for the thumbnail and individual download"
+    string label "class name"
     number confidence "0.0-1.0"
-    number capturedAt "取得時刻 epoch ms"
-    string fileName "FILE-02 の命名規則"
+    number capturedAt "capture time, epoch ms"
+    string fileName "FILE-02 naming rule"
     number width "px"
     number height "px"
   }
 ```
 
-### 6-3. 主要データ構造の定義
+### 6-3. Definitions of the main data structures
 
-**GalleryItem**（ギャラリー1件）
+**GalleryItem** (one gallery entry)
 
-| 項目 | 型 | 制約 | 説明 |
+| Item | Type | Constraint | Description |
 | --- | --- | --- | --- |
-| id | string | 必須・一意 | `crypto.randomUUID()` |
-| blob | Blob | 必須、`image/jpeg` | 切り抜き画像 |
-| objectUrl | string | 必須 | `URL.createObjectURL(blob)`。削除時に解放する |
-| label | string | 必須、COCO-80 | クラス名 |
-| confidence | number | 0.25〜1.0 | クロップ時の信頼度 |
-| capturedAt | number | 必須 | フレームの取得時刻（epoch ms） |
-| fileName | string | 必須 | FILE-02 の命名規則 |
-| width / height | number | ≥ 1 | 切り抜き画像の px |
+| id | string | Required, unique | `crypto.randomUUID()` |
+| blob | Blob | Required, `image/jpeg` | Crop image |
+| objectUrl | string | Required | `URL.createObjectURL(blob)`. Released on deletion |
+| label | string | Required, COCO-80 | Class name |
+| confidence | number | 0.25 to 1.0 | Confidence at the time of the crop |
+| capturedAt | number | Required | Capture time of the frame (epoch ms) |
+| fileName | string | Required | FILE-02 naming rule |
+| width / height | number | ≥ 1 | Size of the crop in px |
 
-**ギャラリー全体**: `GalleryItem[]`（新しい順）、上限 200 件（定数 `GALLERY_LIMIT`）
+**Whole gallery**: `GalleryItem[]` (newest first), limited to 200 items (constant `GALLERY_LIMIT`)
 
-**Track**（追跡中の物体）
+**Track** (an object being tracked)
 
-| 項目 | 型 | 制約 | 説明 |
+| Item | Type | Constraint | Description |
 | --- | --- | --- | --- |
-| trackId | number | 一意 | 連番 |
-| label | string | COCO-80 | 同じクラスとだけ対応付ける |
-| bbox | [number, number, number, number] | 0〜1 | 最後に対応した検出の bbox |
-| missedFrames | number | 0〜15 | 15 に達したら削除（定数 `TRACK_MAX_MISSED`） |
+| trackId | number | Unique | Sequence number |
+| label | string | COCO-80 | Matched only within the same class |
+| bbox | [number, number, number, number] | 0 to 1 | bbox of the last matched detection |
+| missedFrames | number | 0 to 15 | Removed on reaching 15 (constant `TRACK_MAX_MISSED`) |
 
 **AutoCropSettings**
 
-| 項目 | 型 | 初期値 | 説明 |
+| Item | Type | Initial value | Description |
 | --- | --- | --- | --- |
-| enabled | boolean | false | 自動クロップ ON/OFF |
-| targetClasses | Set\<string\> | 空 | 対象クラス |
-| threshold | number | 0.50 | 0.25〜0.95、0.05刻み |
-| facingMode | 'environment' \| 'user' | 'environment' | 使用中のカメラ |
+| enabled | boolean | false | Auto-crop ON/OFF |
+| targetClasses | Set\<string\> | Empty | Target classes |
+| threshold | number | 0.50 | 0.25 to 0.95 in steps of 0.05 |
+| facingMode | 'environment' \| 'user' | 'environment' | Camera in use |
 
-- COCO-80 のクラス名一覧は、TS 側に定数 `COCO_CLASSES` として持つ（クラス選択 UI のため）。**Rust `yolo/image_ops.rs` のラベル表と同じ順序・表記にする**（例: `cell phone`、`hair drier`）
-
----
-
-## 7. 非機能設計
-
-### 7-1. 性能
-
-| 要件（5-2-2） | 設計上の対策 |
-| --- | --- |
-| PC 5 FPS / スマホ 2 FPS 以上 | 推論は今までどおり Worker で、1フレームずつ処理する。推論用キャンバスは長辺 640px に縮小してから送る（元解像度は送らない） |
-| 自動クロップによる FPS 低下 20% 以内 | 自動クロップが OFF のときは `ImageBitmap` を作らない。切り抜きと JPEG 化（`canvas.toBlob`）は非同期で行い、次フレームの送信を待たせない。トラッカーは O(検出数×追跡数) で十分軽い |
-| 判定からギャラリー表示まで 0.5 秒以内 | 新規出現があったフレームだけ切り抜く。JPEG 化はブラウザのネイティブエンコーダを使う |
-| ZIP 200 枚 10 秒以内 | 無圧縮（store）で作る。作成中はボタンを無効にして二重実行を防ぐ |
-| 初回表示 10 秒以内 | 初期モデルは約 5.3MB（YOLO11n）。選んだモデルだけを取得する。準備中は「モデル読み込み中…」を出す |
-| メモリ | ギャラリーの上限 200 件。削除時とアンマウント時に Object URL を解放する。使い終わった `ImageBitmap` はすぐ `close()` する。古い frameId のフレームは破棄する |
-
-### 7-2. 可用性
-
-| 要件（5-1） | 設計上の対策 |
-| --- | --- |
-| ベストエフォート運用 | HF Space 無料枠のまま。冗長化はしない |
-| 読み込み後はサーバー不要 | 推論・切り抜き・ZIP 作成・ダウンロードはすべてブラウザ内で行う。読み込み後にネットワーク通信はしない |
-| カメラが使えないとき | `getUserMedia` の例外名（`NotAllowedError` / `NotFoundError` / `NotReadableError` / その他）に応じた文言を出し、Upload Image への案内を出す。自動クロップは止める |
-| モデル読み込みの失敗 | Worker の `error`（phase=init）を受けて、エラーと再読み込みの案内を出す |
-| 検出の失敗 | `error`（phase=detect）を受けてそのフレームを捨て、次のフレームから続ける（ループを止めない） |
-| データ消失の防止 | `beforeunload`（DLG-02）とモード切り替えの確認（DLG-03） |
-| 復旧 | リポジトリと Dockerfile から再ビルドする（既存のまま） |
-
-### 7-3. セキュリティ
-
-| 要件（5-3） | 設計上の対策 |
-| --- | --- |
-| 認証なし・カメラ権限だけ | Live Camera を選んだときだけ `getUserMedia` を呼ぶ。`Permissions-Policy: camera=(self)` で埋め込み先からの利用を制限する |
-| 通信保護 | HF Space の HTTPS。アプリから外部への通信はない（fflate はバンドルに含める） |
-| 画像を送らない・保存しない | 画像は Blob / ImageBitmap としてメモリだけに持つ。`fetch` / `XMLHttpRequest` / `sendBeacon` で画像を扱うコードは書かない。ストレージ API は使わない |
-| ログ | `console` に出すのはエラー内容と初期化状況だけ。画像・検出結果は出さない |
-| 脆弱性対策 | 追加する依存は fflate のみ（依存ライブラリなし）。リリース前に `npm audit` / `cargo audit`。ダウンロードのファイル名はアプリで作り（クラス名は固定の COCO 一覧から来る）、利用者の入力は使わない |
-| ヘッダー | FILE-04 の `serve.json` で COOP/COEP・nosniff・Referrer-Policy・Permissions-Policy を付ける |
+- The list of COCO-80 class names is held on the TS side as the constant `COCO_CLASSES` (for the class selection UI). **It must have the same order and spelling as the label table in Rust `yolo/image_ops.rs`** (for example `cell phone`, `hair drier`)
 
 ---
 
-## 8. 要件トレーサビリティ
+## 7. Non-functional design
 
-| 要件 | 設計での対応箇所 |
+### 7-1. Performance
+
+| Requirement (5-2-2) | Design measure |
 | --- | --- |
-| F-01 対象クラス選択 | M-01、SCR-01「対象クラス一覧」、6-3 `COCO_CLASSES` |
-| F-02 自動クロップの開始/停止 | M-02、SCR-01「自動クロップボタン」 |
-| F-03 新規出現の判定とクロップ | M-03 / M-04、3-3 `Tracker` / `cropToJpeg`、3-1 frameId |
-| F-04 信頼度しきい値設定 | M-05、3-3 `filterTargets` |
-| F-05 ギャラリー表示 | M-06、SCR-01「ギャラリーカード」 |
-| F-06 削除・選別 | M-06、DLG-01 |
-| F-07 個別ダウンロード | M-07、FILE-02 |
-| F-08 ZIP 一括ダウンロード | M-07、FILE-03、3-3 `buildZip` |
-| F-09 カメラ切り替え | M-08、SCR-01「カメラ切替」 |
-| F-10 離脱警告 | M-09、DLG-02（＋DLG-03） |
-| F-11 ギャラリー上限 | M-06、SCR-01「上限通知」 |
-| O-05 取得時のフィードバック | 今回は対象外（詳細設計で余裕があれば検討する） |
-| O-06 推論速度の表示 | SCR-01「FPS 表示」（今回取り込む） |
-| O-01〜O-04 | 今回は対象外 |
-| 5-1 可用性 | 7-2 |
-| 5-2 性能 | 7-1 |
-| 5-3 セキュリティ | 7-3、FILE-04 |
+| At least 5 FPS on PC / 2 FPS on phones | Inference still runs in the Worker, one frame at a time. The frame is scaled down to a long side of 640px on the inference canvas before sending (full resolution is never sent) |
+| Auto-crop lowers FPS by at most 20% | No `ImageBitmap` is created while auto-crop is OFF. Cropping and JPEG encoding (`canvas.toBlob`) are asynchronous and do not delay the next frame. The tracker is light enough at O(detections × tracks) |
+| At most 0.5 seconds from the check to the gallery | Crops only on frames with new appearances. JPEG encoding uses the browser's native encoder |
+| ZIP of 200 images within 10 seconds | Created uncompressed (store). The button is disabled during creation to prevent a second run |
+| First view within 10 seconds | The default model is about 5.3MB (YOLO11n). Only the selected model is fetched. "Loading model…" is shown while preparing |
+| Memory | The gallery is limited to 200 items. Object URLs are released on deletion and unmount. `ImageBitmap` objects are `close()`d as soon as they are no longer needed. Frames with an old frameId are discarded |
+
+### 7-2. Availability
+
+| Requirement (5-1) | Design measure |
+| --- | --- |
+| Best-effort operation | Stays on the free HF Space tier. No redundancy |
+| No server needed after loading | Inference, cropping, ZIP creation and downloads all happen in the browser. There is no network traffic after loading |
+| When the camera cannot be used | Shows a message matching the `getUserMedia` exception name (`NotAllowedError` / `NotFoundError` / `NotReadableError` / other) and points to Upload Image. Auto-crop stops |
+| Model fails to load | On `error` (phase=init) from the Worker, shows the error and asks the user to reload |
+| Detection fails | On `error` (phase=detect), drops that frame and continues with the next one (the loop does not stop) |
+| Preventing data loss | `beforeunload` (DLG-02) and the mode switch confirmation (DLG-03) |
+| Recovery | Rebuild from the repository and Dockerfile (unchanged) |
+
+### 7-3. Security
+
+| Requirement (5-3) | Design measure |
+| --- | --- |
+| No authentication; camera permission only | `getUserMedia` is called only when Live Camera is selected. `Permissions-Policy: camera=(self)` restricts use from embedding pages |
+| Transport security | HTTPS provided by the HF Space. The app makes no external requests (fflate is part of the bundle) |
+| Images are not sent or stored | Images are held only in memory as Blob / ImageBitmap. No code passes images to `fetch` / `XMLHttpRequest` / `sendBeacon`. Storage APIs are not used |
+| Logs | Only errors and initialization status go to `console`. Images and detection results are never logged |
+| Vulnerability management | The only added dependency is fflate (which has no dependencies). `npm audit` / `cargo audit` before release. Download file names are built by the app (class names come from the fixed COCO list) and never contain user input |
+| Headers | COOP/COEP, nosniff, Referrer-Policy and Permissions-Policy are set through `serve.json` in FILE-04 |
 
 ---
 
-## 9. 詳細設計への申し送り
+## 8. Requirements traceability
 
-- `Camera.tsx` を分割する（カメラ制御フック / フレームループ / 表示）。`App.tsx` にあるボックス表示を独立したコンポーネントにし、強調表示に対応させる
-- 推論用キャンバスのサイズを映像の縦横比に合わせると、Rust 側で 640×640 に引き伸ばす比率が変わる。検出精度への影響を実機（スマホ縦画面）で確認する
-- 前面カメラのプレビューを左右反転するか（今回は**反転しない**。反転するとボックスと切り抜きの対応が分かりにくくなるため）
-- Playwright で偽カメラ映像（y4m/mjpeg）を使い、指定クラスが映る動画素材を用意する
-- 既存の `ImageDetector.tsx` が `onDetections` を依存に持つため、Worker が作り直されることがあった。`useDetectorWorker` への共通化で解消した（2026-12-26）
+| Requirement | Where it is covered in the design |
+| --- | --- |
+| F-01 Target class selection | M-01, SCR-01 "Target class list", 6-3 `COCO_CLASSES` |
+| F-02 Start/stop auto-crop | M-02, SCR-01 "Auto-crop button" |
+| F-03 New-appearance check and crop | M-03 / M-04, 3-3 `Tracker` / `cropToJpeg`, 3-1 frameId |
+| F-04 Confidence threshold setting | M-05, 3-3 `filterTargets` |
+| F-05 Gallery display | M-06, SCR-01 "Gallery card" |
+| F-06 Delete / sort out | M-06, DLG-01 |
+| F-07 Individual download | M-07, FILE-02 |
+| F-08 Bulk ZIP download | M-07, FILE-03, 3-3 `buildZip` |
+| F-09 Camera switching | M-08, SCR-01 "Switch camera" |
+| F-10 Leave warning | M-09, DLG-02 (+ DLG-03) |
+| F-11 Gallery limit | M-06, SCR-01 "Limit notice" |
+| O-05 Feedback on capture | Out of scope this time (to be considered in the detailed design if there is room) |
+| O-06 Inference speed display | SCR-01 "FPS display" (included this time) |
+| O-01 to O-04 | Out of scope this time |
+| 5-1 Availability | 7-2 |
+| 5-2 Performance | 7-1 |
+| 5-3 Security | 7-3, FILE-04 |
+
+---
+
+## 9. Notes for the detailed design
+
+- Split up `Camera.tsx` (camera control hook / frame loop / display). Make the box display in `App.tsx` a separate component that supports highlighting
+- Matching the inference canvas size to the video's aspect ratio also changes the shape of the model input on the Rust side (long side 640, short side a multiple of 32). Check the effect on detection accuracy on a real device (phone in portrait)
+- Whether to mirror the front camera preview (**not mirrored** this time, because mirroring makes it harder to relate boxes to crops)
+- Prepare video material showing the target classes for Playwright's fake camera (y4m/mjpeg)
+- The existing `ImageDetector.tsx` depended on `onDetections`, so the Worker was sometimes recreated. Resolved by moving it to the shared `useDetectorWorker` (2026-12-26)

@@ -1,278 +1,278 @@
-# 要件定義書：カメラ検出オブジェクトの自動クロップ機能
+# Requirements definition: automatic cropping of objects detected by the camera
 
-- 作成日: 2026-12-04
-- 対象: objectdetectionbyyolo（YOLOv8n / YOLO11n × Rust/Candle → WebAssembly × React）
-- 種別: 既存アプリへの機能追加
-- 入力資料: `docs/ideas/idea-summary.md`
-- ステータス: 承認済み（2026-12-04、【要確認】項目は提案値で確定）
-- 更新: 2026-12-05 実装結果を反映（`changes/20261205-auto-crop/`）
-- 更新: 2026-12-26 YOLO11n の追加とモデル切り替えを反映（`changes/20261226-yolo11-model-switch/`）
+- Created: 2026-12-04
+- Target: objectdetectionbyyolo (YOLOv8n / YOLO11n × Rust/Candle → WebAssembly × React)
+- Type: feature addition to an existing app
+- Input: `docs/ideas/idea-summary.md`
+- Status: Approved (2026-12-04; items marked [To confirm] were settled with the proposed values)
+- Updated: 2026-12-05, reflects the implementation (`changes/20261205-auto-crop/`)
+- Updated: 2026-12-26, reflects the addition of YOLO11n and model switching (`changes/20261226-yolo11-model-switch/`)
 
-> 本書では「【要確認】」を付けた項目を、提案値として置いた未確定事項とする。承認時に確定または修正する。
+> In this document, items marked "[To confirm]" are open points for which a proposed value is given. They are settled or corrected at approval.
 
 ---
 
-## 1. プロダクト概要
+## 1. Product overview
 
-### 1-1. 背景
+### 1-1. Background
 
-本アプリは、YOLO（YOLO11n / YOLOv8n）を Rust（Candle）で実装して WebAssembly にコンパイルし、ブラウザ内だけで物体検出を行う。Hugging Face Space で一般公開しており、現在は次の2モードがある。
+This app implements YOLO (YOLO11n / YOLOv8n) in Rust (Candle), compiles it to WebAssembly and detects objects entirely in the browser. It is public on a Hugging Face Space and currently has two modes.
 
-- **Live Camera**: Webカメラ映像をリアルタイムに検出し、バウンディングボックスを重ねて表示する
-- **Upload Image**: 静止画を検出し、検出結果ごとに切り抜き画像を表示する
+- **Live Camera**: detects objects in webcam video in real time and overlays bounding boxes
+- **Upload Image**: detects objects in a still image and shows a crop for each detection
 
-検出から切り抜きまでブラウザ内で完結し、サーバーに画像を送らないことが本アプリの特徴である。この特徴を活かして、デモから**実用ツール**へ発展させたい。
+Everything from detection to cropping happens in the browser, and images are never sent to a server. The aim is to build on this and develop the demo into a **practical tool**.
 
-### 1-2. 現在の課題
+### 1-2. Current problems
 
-- 切り抜き表示は Upload Image モード専用で、カメラ映像からは切り抜き画像を得られない
-- 切り抜き画像を保存・ダウンロードする手段がない（画面に表示するだけ）
-- 検出対象のクラスを絞れず、COCO 80 クラスすべてが表示される
-- 信頼度しきい値が 0.25 に固定されていて、利用者が品質を調整できない
-- カメラは背面（`facingMode: 'environment'`）に固定されていて、切り替えられない
+- Crops are shown only in Upload Image mode; they cannot be obtained from camera video
+- There is no way to save or download crops (they are only displayed)
+- Detection cannot be narrowed to certain classes; all 80 COCO classes are shown
+- The confidence threshold is fixed at 0.25, so users cannot adjust quality
+- The camera is fixed to the rear one (`facingMode: 'environment'`) and cannot be switched
 
-### 1-3. 実現したいこと
+### 1-3. What we want to achieve
 
-利用者が画面で選んだ物体クラスをカメラが検出したら、**新しく現れるたびに自動でその部分を切り抜いて**ギャラリーに集める。利用者は不要な画像を削除して選別し、1枚ずつまたは ZIP でまとめてダウンロードできる。これにより、特定の物体の切り抜き画像（学習データや画像素材）を、ブラウザだけで手軽に集められる状態を目指す。
+When the camera detects an object of a class the user selected on screen, that part is **cropped automatically each time an object newly appears** and collected in a gallery. Users can sort the images by deleting unwanted ones, and download them one at a time or together as a ZIP. The aim is to make it easy to collect crops of particular objects (training data or image assets) with nothing but a browser.
 
-## 2. プロダクトコンセプト
+## 2. Product concept
 
-### 2-1. 提供価値
+### 2-1. Value provided
 
-「カメラを向けるだけで、欲しい物体の切り抜き画像がたまっていく」ブラウザ完結の画像収集ツール。
+A browser-only image collection tool: "just point the camera, and crops of the objects you want pile up".
 
-### 2-2. 既存手段や競合との差分
+### 2-2. Differences from existing methods and competitors
 
-- **手作業との違い**: 写真を撮ってから画像編集ソフトで1枚ずつ切り抜く手間がなくなる。検出と切り抜きが自動で行われる
-- **クラウドの物体検出 API との違い**: 画像を外部サーバーに送らない。インストール不要・アカウント不要・無料で使える
-- **アノテーションツールとの違い**: ラベル付け作業ではなく、物体単位の切り抜き画像の**収集**に特化している
+- **Compared with doing it by hand**: no need to take photos and crop them one at a time in an image editor. Detection and cropping are automatic
+- **Compared with cloud object detection APIs**: images are not sent to an external server. No installation, no account, free to use
+- **Compared with annotation tools**: focused on **collecting** crops of individual objects, not on labeling
 
-### 2-3. 目指すユーザー体験
+### 2-3. Target user experience
 
-- URL を開いて対象クラスを選び、カメラを向けるだけで画像がたまっていく
-- 同じ物体の重複画像で埋まらず、「新しく映ったもの」だけが増える
-- 集めた画像はその場で選別でき、ワンクリックでまとめて持ち出せる
-- 「画像がどこにも送られていない」ことが画面上で分かり、安心して使える
+- Open the URL, select target classes, point the camera, and images accumulate
+- The gallery does not fill up with duplicates of the same object; only "newly seen things" are added
+- Collected images can be sorted on the spot and taken away together with one click
+- The screen makes it clear that images are not sent anywhere, so users can feel safe
 
-## 3. ターゲットユーザー
+## 3. Target users
 
-### 3-1. 想定ユーザー
+### 3-1. Expected users
 
-- **データ収集者**: 機械学習の学習・評価用に、特定クラスの物体画像を集めたい開発者・学生・研究者
-- **素材収集者**: 資料作成や EC・ブログ用に、物体の切り抜き画像を手早く作りたい一般ユーザー
-- HF Space を訪れた不特定多数のユーザー（ログインなし、PC またはスマートフォン）
+- **Data collectors**: developers, students and researchers who want object images of particular classes for machine learning training or evaluation
+- **Asset collectors**: general users who want to make object crops quickly for documents, online shops or blogs
+- Members of the public visiting the HF Space (no login, on PC or smartphone)
 
-### 3-2. ユーザーの課題や目的
+### 3-2. User problems and goals
 
-- 課題: 物体ごとの切り抜き画像を作るには、撮影・取り込み・切り抜き・保存を手作業で繰り返す必要がある
-- 課題: 画像を外部サービスにアップロードすることに抵抗がある
-- 目的: 指定クラスの切り抜き画像を、少ない操作でまとめて手元に保存したい
+- Problem: making a crop per object means repeating shooting, importing, cropping and saving by hand
+- Problem: reluctance to upload images to an external service
+- Goal: save crops of selected classes locally in bulk with few operations
 
-### 3-3. 利用シーン
+### 3-3. Usage scenes
 
-- **PC + Webカメラ**: 机の上でカップやボトルなどを入れ替えながらカメラに映し、切り抜きを集める
-- **スマートフォン（背面カメラ）**: 屋外や室内を歩きながら、人・車・犬などの切り抜きを集める
-- **基本の流れ**:
-  1. HF Space の URL を開き、Live Camera モードを選ぶ
-  2. カメラの使用を許可する（スマホは前面/背面を選ぶ）
-  3. 対象クラス（例: `cup`, `bottle`）と信頼度しきい値を設定する
-  4. 自動クロップを開始し、カメラを物体に向ける
-  5. ギャラリーにたまった画像を確認し、不要なものを削除する
-  6. ZIP でまとめて、または1枚ずつダウンロードする
+- **PC + webcam**: swap cups, bottles and so on in front of the camera at a desk and collect crops
+- **Smartphone (rear camera)**: walk around outdoors or indoors and collect crops of people, cars, dogs and so on
+- **Basic flow**:
+  1. Open the HF Space URL and select Live Camera mode
+  2. Allow camera use (on a phone, choose front or rear)
+  3. Set the target classes (for example `cup`, `bottle`) and the confidence threshold
+  4. Start auto-crop and point the camera at objects
+  5. Check the images in the gallery and delete unwanted ones
+  6. Download them together as a ZIP, or one at a time
 
-## 4. 機能要件
+## 4. Functional requirements
 
-利用者はすべて「一般利用者（未ログイン）」である。本アプリにはサーバー側のデータ保存がないため、「保存データ」は**ブラウザのメモリ上**（タブを閉じる・リロードすると消える）のデータを指す。
+All users are "general users (not logged in)". The app stores no data on a server, so "stored data" means data **in browser memory** (lost when the tab is closed or reloaded).
 
-### 4-1. 必須機能
+### 4-1. Required functions
 
-| ID | 機能名 | 概要 | 利用者 | 入力 | 出力 | 保存データ |
+| ID | Function | Summary | User | Input | Output | Stored data |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-01 | 対象クラス選択 | COCO 80 クラスから自動クロップの対象を**複数**選ぶ。全選択・全解除ができる | 一般利用者 | クラス名の選択（チェック/検索） | 選択中クラスの表示 | 選択クラス一覧（メモリ） |
-| F-02 | 自動クロップの開始/停止 | 自動クロップのON/OFFを切り替える。OFFでも検出とボックス表示は続ける | 一般利用者 | 開始/停止ボタン | 状態表示（収集中/停止中） | 自動クロップ状態（メモリ） |
-| F-03 | 新規出現の判定とクロップ | 自動クロップがONのとき、対象クラスの物体が**新しく現れた**時点で、その物体の領域を1枚切り抜く。映り続けている同じ物体は再クロップしない（判定ルールは 4-3） | システム（自動） | カメラフレーム、検出結果 | クロップ画像 | クロップ画像とメタデータ（メモリ） |
-| F-04 | 信頼度しきい値設定 | この値以上の検出だけをクロップ対象にする。スライダーで変更し、即時反映する | 一般利用者 | しきい値（0.25〜0.95、0.05刻み、初期値 0.50）【要確認】 | 現在値の表示 | しきい値（メモリ） |
-| F-05 | ギャラリー表示 | クロップ画像を新しい順にサムネイルで一覧表示する。各画像にクラス名・信頼度・取得時刻を付ける。総枚数も表示する | 一般利用者 | — | サムネイル一覧、件数 | — |
-| F-06 | 削除・選別 | ギャラリーの画像を1枚ずつ削除できる。全件削除もできる（確認ダイアログあり） | 一般利用者 | 削除ボタン | ギャラリーの更新 | クロップ画像の削除（メモリ） |
-| F-07 | 個別ダウンロード | ギャラリーの1枚をファイルとしてダウンロードする | 一般利用者 | ダウンロードボタン | 画像ファイル（命名規則は 4-3） | — |
-| F-08 | ZIP一括ダウンロード | ギャラリーの全画像を1つの ZIP にまとめてダウンロードする。ZIP はブラウザ内で作る | 一般利用者 | 一括ダウンロードボタン | ZIP ファイル（例: `crops_20261204-153012.zip`） | — |
-| F-09 | カメラ切り替え | 前面/背面カメラを切り替える。複数カメラがない端末ではボタンを隠すか無効にする | 一般利用者 | 切り替えボタン | 切り替え後の映像 | 選択中カメラ（メモリ） |
-| F-10 | 未保存データの離脱警告 | ギャラリーに画像がある状態でリロードやタブを閉じようとしたら、ブラウザ標準の確認ダイアログを出す | システム（自動） | ページ離脱操作 | 確認ダイアログ | — |
-| F-11 | ギャラリー上限 | ギャラリーの枚数が上限（200枚【要確認】）に達したら自動クロップを止め、「上限に達しました。ダウンロードまたは削除してください」と通知する | システム（自動） | ギャラリー件数 | 通知、自動クロップ停止 | — |
+| F-01 | Target class selection | Select **one or more** of the 80 COCO classes as auto-crop targets. Supports select all and clear | General user | Class name selection (check / search) | Display of the selected classes | List of selected classes (memory) |
+| F-02 | Start/stop auto-crop | Turn auto-crop ON/OFF. Detection and box display continue even when it is OFF | General user | Start/stop button | Status display (collecting / stopped) | Auto-crop state (memory) |
+| F-03 | New-appearance check and crop | While auto-crop is ON, crops the area of an object of a target class once, at the moment it **newly appears**. The same object is not cropped again while it stays in view (rules in 4-3) | System (automatic) | Camera frames, detection results | Crop image | Crops and metadata (memory) |
+| F-04 | Confidence threshold setting | Crops only detections at or above this value. Changed with a slider and applied immediately | General user | Threshold (0.25 to 0.95 in steps of 0.05, initial value 0.50) [To confirm] | Display of the current value | Threshold (memory) |
+| F-05 | Gallery display | Lists crops as thumbnails, newest first. Each image has its class name, confidence and capture time. The total count is also shown | General user | — | Thumbnail list, count | — |
+| F-06 | Delete / sort out | Gallery images can be deleted one at a time or all at once (with a confirmation dialog) | General user | Delete button | Updated gallery | Deletion of crops (memory) |
+| F-07 | Individual download | Downloads one gallery image as a file | General user | Download button | Image file (naming rule in 4-3) | — |
+| F-08 | Bulk ZIP download | Packs all gallery images into one ZIP and downloads it. The ZIP is created in the browser | General user | Bulk download button | ZIP file (example: `crops_20261204-153012.zip`) | — |
+| F-09 | Camera switching | Switches between the front and rear cameras. On devices without several cameras, the button is hidden or disabled | General user | Switch button | Video after switching | Selected camera (memory) |
+| F-10 | Leave warning for unsaved data | Shows the browser's standard confirmation dialog when the user tries to reload or close the tab while the gallery has images | System (automatic) | Attempt to leave the page | Confirmation dialog | — |
+| F-11 | Gallery limit | When the gallery reaches the limit (200 images [To confirm]), stops auto-crop and notifies the user: "Limit reached. Download or delete images." | System (automatic) | Gallery count | Notice, auto-crop stopped | — |
 
-| F-12 | 検出モデルの切り替え | 検出に使うモデルを YOLO11n（初期値）と YOLOv8n から選ぶ。両モードで使え、直近の推論時間（ms）も表示する（ルールは 4-3 (5)） | 一般利用者 | モデルの選択 | 選択中のモデル、推論時間 | 選択中のモデル（メモリ） |
+| F-12 | Switching the detection model | Choose YOLO11n (default) or YOLOv8n as the detection model. Available in both modes; the latest inference time (ms) is also shown (rules in 4-3 (5)) | General user | Model selection | Selected model, inference time | Selected model (memory) |
 
-### 4-2. あると望ましい機能
+### 4-2. Desirable functions
 
-| ID | 機能名 | 概要 | 利用者 | 入力 | 出力 | 保存データ |
+| ID | Function | Summary | User | Input | Output | Stored data |
 | --- | --- | --- | --- | --- | --- | --- |
-| O-01 | クラス別件数表示 | ギャラリー内の枚数をクラスごとに表示する | 一般利用者 | — | クラス別件数 | — |
-| O-02 | クラス別フィルタ | ギャラリーを特定クラスだけに絞って表示する | 一般利用者 | クラス選択 | 絞り込み後の一覧 | — |
-| O-03 | クロップ余白 | ボックスの周囲に余白（例: 0〜20%）を付けて切り抜く | 一般利用者 | 余白率 | 余白付きクロップ | 設定値（メモリ） |
-| O-04 | 静止画モードへの展開 | Upload Image モードの切り抜きも同じギャラリーに追加し、ダウンロードできるようにする | 一般利用者 | 静止画 | クロップ画像 | クロップ画像（メモリ） |
-| O-05 | 取得時のフィードバック | クロップした瞬間に画面上で軽く知らせる（枠の点滅など） | システム（自動） | クロップ発生 | 視覚フィードバック | — |
-| O-06 | 推論速度の表示 | 現在の FPS（1秒あたりの推論回数）を表示する | 一般利用者 | — | FPS 表示 | — |
+| O-01 | Count per class | Shows the number of gallery images per class | General user | — | Count per class | — |
+| O-02 | Filter by class | Shows only a particular class in the gallery | General user | Class selection | Filtered list | — |
+| O-03 | Crop margin | Crops with a margin around the box (for example 0 to 20%) | General user | Margin ratio | Crop with margin | Setting (memory) |
+| O-04 | Extension to still-image mode | Adds crops from Upload Image mode to the same gallery so they can be downloaded | General user | Still image | Crop image | Crops (memory) |
+| O-05 | Feedback on capture | Gives a light on-screen signal at the moment of a crop (a flashing frame etc.) | System (automatic) | Crop taken | Visual feedback | — |
+| O-06 | Inference speed display | Shows the current FPS (inferences per second) | General user | — | FPS display | — |
 
-### 4-3. 機能の詳細ルール
+### 4-3. Detailed rules
 
-**(1) 新規出現の判定（F-03）**【要確認】
+**(1) New-appearance check (F-03)** [To confirm]
 
-フレーム間で検出結果を対応付ける簡易トラッキングで判定する。
+Decided with simple tracking that matches detections between frames.
 
-- 対象: 選択クラスに含まれ、かつ信頼度がしきい値以上の検出
-- 対応付け: 前フレームまでに追跡中の物体のうち、**同じクラス**で IoU が 0.3 以上のものがあれば「同じ物体」とみなし、追跡を続ける
-- 新規出現: 対応する追跡中の物体がない検出を「新しく現れた物体」とみなし、1枚クロップする
-- 消失: 追跡中の物体が**連続 15 フレーム**検出されなければ消失とみなし、追跡をやめる。その後同じ位置に再び現れたら、新規出現として扱う
-- 同じクラスの物体が同時に複数映った場合は、それぞれ別の物体として追跡し、1枚ずつクロップする
-- 自動クロップを OFF→ON にしたときは追跡状態をリセットし、映っている対象物をすべて新規出現として扱う
-- ギャラリーの残り枠を超えたために切り抜かなかった物体と、切り抜き（JPEG 化）に失敗した物体も「追跡中」になる。画面に映り続けている間は再取得しない（許容する仕様。再取得したい場合は自動クロップを停止→開始して追跡をリセットする）（実装時に追記: 2026-12-05）
+- Scope: detections in a selected class with confidence at or above the threshold
+- Matching: if an object already being tracked has the **same class** and an IoU of 0.3 or more, the detection is treated as "the same object" and tracking continues
+- New appearance: a detection with no matching tracked object is treated as a "newly appeared object" and cropped once
+- Disappearance: a tracked object that is not detected for **15 consecutive frames** counts as gone and tracking stops. If it later appears again in the same place, it counts as a new appearance
+- If several objects of the same class are in view at once, each is tracked as a separate object and cropped once
+- Turning auto-crop OFF→ON resets tracking, and every target object in view counts as a new appearance
+- Objects not cropped because they exceeded the remaining gallery slots, and objects whose crop (JPEG encoding) failed, are also "being tracked". They are not captured again while they stay in view (accepted behavior; to capture them again, stop and start auto-crop to reset tracking) (added during implementation: 2026-12-05)
 
-**(2) クロップ画像の品質**
+**(2) Crop quality**
 
-- 切り抜きは、**検出に使ったのと同じフレーム**から行う（ボックスと画像の位置がずれないようにする）
-- 切り抜きの元画像は、推論用に縮小した 640×480 ではなく、**カメラの元解像度**のフレームとする【要確認】
-- 画像形式は **JPEG（品質 0.92）** とする【要確認】（PNG に比べてメモリと ZIP サイズを抑えるため）
+- Crops are taken from **the same frame used for detection** (so that box and image positions do not drift apart)
+- The source image for crops is a frame at the **camera's full resolution**, not the 640×480 frame scaled down for inference [To confirm]
+- The image format is **JPEG (quality 0.92)** [To confirm] (to keep memory use and ZIP size below those of PNG)
 
-**(3) ファイル命名規則（F-07 / F-08）**
+**(3) File naming rule (F-07 / F-08)**
 
-- 形式: `{クラス名}_{YYYYMMDD-HHmmss-SSS}_{信頼度%}.jpg`
-- 例: `cup_20261204-153012-123_87.jpg`
-- クラス名の空白は `-` に置き換える（例: `cell-phone`）
-- 時刻は利用者の端末のローカル時刻とする
+- Format: `{class name}_{YYYYMMDD-HHmmss-SSS}_{confidence %}.jpg`
+- Example: `cup_20261204-153012-123_87.jpg`
+- Spaces in class names are replaced with `-` (example: `cell-phone`)
+- Times are in the local time of the user's device
 
-**(4) 既存機能との関係**
+**(4) Relationship to existing features**
 
-- Live Camera モードに本機能を追加する。既存のボックス表示は、対象クラスの選択に関係なく従来どおり全クラスを表示する【要確認】
-- Upload Image モードは今回変更しない（ギャラリー連携は O-04 とする）
+- This feature is added to Live Camera mode. The existing box display still shows all classes regardless of the selected target classes [To confirm]
+- Upload Image mode does not change this time (gallery integration is O-04)
 
-**(5) 検出モデルの切り替え（F-12）**（追記: 2026-12-26）
+**(5) Switching the detection model (F-12)** (added: 2026-12-26)
 
-- 切り替えるとモデルを読み込み直す。準備ができるまで検出は止まり、「読み込み中」を表示する
-- 切り替え時に検出ボックスと追跡状態をリセットする。ギャラリー、対象クラス、しきい値、自動クロップの ON/OFF は維持する。自動クロップが ON なら、映っている対象物は新規出現として扱う
-- Upload Image モードでは、表示中の画像を新しいモデルで自動的に検出し直す
-- モデルの読み込みに失敗しても、別のモデルを選べば復帰できる
-- 選択は保存しない（リロードすると初期値に戻る）
+- Switching reloads the model. Detection stops until it is ready, and "Loading model…" is shown
+- Switching resets the detection boxes and tracking. The gallery, target classes, threshold and auto-crop ON/OFF are kept. If auto-crop is ON, target objects in view count as new appearances
+- In Upload Image mode, the displayed image is automatically detected again with the new model
+- If a model fails to load, selecting another model recovers
+- The selection is not saved (reloading returns to the default)
 
-### 4-4. スコープ外
+### 4-4. Out of scope
 
-- ブラウザ内の永続保存（IndexedDB 等）。ギャラリーはリロードで消える
-- クリップボードへのコピー
-- 一定間隔での取得、手動シャッターなどの別の取得方式
-- 最小ボックスサイズのフィルタ
-- COCO 80 クラス以外の検出（独自モデル・追加学習）、n 以外のモデルサイズ（s / m / l / x）
-- 動画ファイルの入力
-- ユーザー登録・ログイン、サーバー側への画像保存や共有
+- Persistent storage in the browser (IndexedDB etc.). The gallery is lost on reload
+- Copy to clipboard
+- Other capture methods, such as fixed intervals or a manual shutter
+- Minimum box size filter
+- Detecting anything other than the 80 COCO classes (custom models, additional training), and model sizes other than n (s / m / l / x)
+- Video file input
+- User registration and login, storing or sharing images on a server
 
-## 5. 非機能要件
+## 5. Non-functional requirements
 
-### 5-1. 可用性
+### 5-1. Availability
 
-#### 5-1-1. 利用時間と停止可能時間
+#### 5-1-1. Hours of use and allowed downtime
 
-- 利用可能な時間帯: 24時間365日。ただし HF Space 無料枠の稼働状況に依存し、**稼働を保証しない（ベストエフォート）**
-- 停止可能な時間帯: いつでも可。デプロイ時の再起動や、一定時間アクセスがないときの Space のスリープを許容する
+- Hours of use: 24 hours a day, 365 days a year. However, this depends on the free HF Space tier, and **uptime is not guaranteed (best effort)**
+- Allowed downtime: any time. Restarts on deployment and the Space going to sleep after inactivity are acceptable
 
-#### 5-1-2. 障害時の業務継続方針
+#### 5-1-2. Continuity during failures
 
-- 障害時に許容できる停止範囲: Space が停止・スリープ中はアプリを利用できなくてよい。スリープ明けの起動待ちも許容する
-- 障害時に継続が必要な業務: なし。ただし、**一度読み込んだページはサーバーに依存せず動く**こと（推論・クロップ・ZIP 作成はすべてブラウザ内で行う）。利用中に Space が止まっても、表示中のギャラリーとダウンロードは使える
-- ブラウザ側の障害時:
-  - カメラが使えない（権限拒否・デバイスなし）場合は、理由を画面に表示し、Upload Image モードへ誘導する
-  - モデルの読み込みに失敗した場合は、エラーと再読み込みの案内を表示する
+- Acceptable outage: the app may be unavailable while the Space is stopped or asleep. Waiting for it to wake up is also acceptable
+- Work that must continue during a failure: none. However, **a page that has loaded must work without the server** (inference, cropping and ZIP creation all happen in the browser). If the Space stops during use, the displayed gallery and downloads still work
+- Failures on the browser side:
+  - If the camera cannot be used (permission denied, no device), show the reason on screen and guide the user to Upload Image mode
+  - If the model fails to load, show an error and ask the user to reload
 
-#### 5-1-3. バックアップ、復旧、冗長化
+#### 5-1-3. Backup, recovery and redundancy
 
-- バックアップ方針: 利用者データはサーバーに保存しないため、バックアップは不要。ギャラリーの保全は利用者のダウンロードに任せる（F-10 の離脱警告で消失を防ぐ）
-- 復旧方針: アプリ本体はリポジトリと Dockerfile から再ビルド・再デプロイで復旧する。モデル重みは Git LFS と HF Hub（`lmz/candle-yolo-v8`）から取得できる
-- 冗長化の要否と方針: 不要（無料枠の単一 Space で運用する）
+- Backup: not needed because user data is not stored on a server. Keeping the gallery is up to the user through downloads (the F-10 leave warning helps prevent loss)
+- Recovery: the app is recovered by rebuilding and redeploying from the repository and Dockerfile. Model weights are available from Git LFS and the HF Hub (`lmz/candle-yolo-v8`)
+- Redundancy: not needed (runs on a single Space on the free tier)
 
-### 5-2. 性能
+### 5-2. Performance
 
-#### 5-2-1. 想定利用者数とアクセス量
+#### 5-2-1. Expected users and traffic
 
-- 想定利用者数: 同時利用 数名〜数十名程度（一般公開デモの規模）
-- 想定アクセス量: サーバーの負荷は静的ファイルの配信（初回の WASM・モデル約 6MB・JS）だけ。推論は各利用者の端末で行うので、利用者数が増えても推論性能は落ちない
+- Expected users: a few to a few dozen at the same time (the scale of a public demo)
+- Expected traffic: the server only serves static files (WASM, a model of about 6MB and JS on the first load). Inference runs on each user's device, so more users do not slow it down
 
-#### 5-2-2. 応答時間の目安
+#### 5-2-2. Response time targets
 
-本アプリには検索・登録処理がないため、対応する処理に置き換えて定める。いずれも**目標値**とし、基本設計以降で実測して見直す【要確認】。
+The app has no search or registration operations, so equivalent operations are defined instead. All are **target values**, to be measured and reviewed from the basic design onward [To confirm].
 
-- 初回表示（ページ表示からモデル準備完了まで）: PC の一般的な回線で 10 秒以内。準備中は進捗または「読み込み中」を表示する
-- 検出の更新頻度: PC（直近数年のノート PC 相当）で 5 FPS 以上、スマートフォン（直近数年のミドルレンジ相当）で 2 FPS 以上
-- クロップ（新規出現の判定からギャラリーに表示されるまで）: 0.5 秒以内
-- 自動クロップの追加処理による検出 FPS の低下: 20% 以内
-- ZIP 一括ダウンロード（200 枚）: 開始から保存ダイアログ表示まで 10 秒以内。処理中は「作成中」を表示し、二重実行を防ぐ
+- First view (from page display to model ready): within 10 seconds on a typical PC connection. Progress or "Loading model…" is shown while preparing
+- Detection rate: at least 5 FPS on a PC (a laptop from the last few years) and at least 2 FPS on a smartphone (a mid-range model from the last few years)
+- Crop (from the new-appearance check to display in the gallery): within 0.5 seconds
+- Drop in detection FPS caused by auto-crop: at most 20%
+- Bulk ZIP download (200 images): within 10 seconds from start to the save dialog. Show "Creating ZIP…" while working and prevent a second run
 
-#### 5-2-3. 性能上の条件や制約
+#### 5-2-3. Performance conditions and constraints
 
-- 性能劣化を防ぐための条件:
-  - 推論は Web Worker で行い、UI スレッドを止めない（既存方式を維持する）
-  - 同時に処理するフレームは常に1枚までとする（既存方式を維持する）
-  - クロップ画像は Blob（JPEG）で持ち、サムネイル表示には Object URL を使う。削除時には Object URL を解放してメモリリークを防ぐ
-  - ギャラリー上限（F-11）でメモリの使いすぎを防ぐ
-- 性能上の制約事項:
-  - 推論速度は利用者の端末性能に依存する（CPU 推論、GPU は使わない）
-  - HF Space 無料枠の CPU では推論しない（サーバー側推論は行わない）
+- Conditions for avoiding slowdowns:
+  - Run inference in a Web Worker so the UI thread is never blocked (keep the existing approach)
+  - Process at most one frame at a time (keep the existing approach)
+  - Hold crops as Blobs (JPEG) and use Object URLs for thumbnails. Release the Object URL on deletion to prevent memory leaks
+  - Prevent excessive memory use with the gallery limit (F-11)
+- Performance constraints:
+  - Inference speed depends on the user's device (CPU inference; no GPU)
+  - No inference on the free HF Space CPU (no server-side inference)
 
-### 5-3. セキュリティ
+### 5-3. Security
 
-#### 5-3-1. 認証、認可、権限管理
+#### 5-3-1. Authentication, authorization and permissions
 
-- 認証方式: なし（誰でもログインなしで使える）
-- 認可の考え方: サーバー側に利用者ごとのデータがないため、認可は不要
-- 権限管理の方針: ブラウザのカメラ権限だけを使う。権限は、利用者が Live Camera モードを選んだときに初めて要求する。拒否されたら 5-1-2 の案内を出す
+- Authentication: none (anyone can use the app without logging in)
+- Authorization: not needed because there is no per-user data on the server
+- Permissions: only the browser's camera permission is used. It is requested only when the user selects Live Camera mode. If denied, the guidance in 5-1-2 is shown
 
-#### 5-3-2. 通信と保存データの保護
+#### 5-3-2. Protection of traffic and stored data
 
-- 通信保護の要件: HF Space が提供する HTTPS で配信する（`getUserMedia` は安全なコンテキストが必須）
-- 保存データ保護の要件:
-  - **カメラ映像・クロップ画像・ZIP は、ブラウザの外（自サーバー・第三者）に一切送信しない**。この性質を画面上にも明記する（例:「画像はすべてお使いの端末内で処理され、送信されません」）
-  - ギャラリーはメモリ上だけに持ち、ストレージ（localStorage / IndexedDB / Cookie）には書き込まない
-  - 外部 CDN・アクセス解析・広告スクリプトは読み込まない（ライブラリはすべてバンドルし、同一オリジンから配信する）
+- Traffic: served over HTTPS provided by the HF Space (`getUserMedia` requires a secure context)
+- Stored data:
+  - **Camera video, crops and ZIPs are never sent outside the browser (to our own server or a third party)**. This is also stated on screen (for example "All images are processed on your device and never uploaded.")
+  - The gallery is held in memory only and never written to storage (localStorage / IndexedDB / cookies)
+  - No external CDN, analytics or advertising scripts are loaded (all libraries are bundled and served from the same origin)
 
-#### 5-3-3. ログ、監査、脆弱性対策
+#### 5-3-3. Logs, audits and vulnerability management
 
-- ログ管理の要件: 画像データや検出結果をログに出さない。ブラウザのコンソールには、エラー内容と初期化状況だけを出す。サーバー側は HF Space 標準のアクセスログ以外は取らない
-- 監査の要件: なし（利用者データを扱わないため）
-- 脆弱性対策の要件:
-  - 新しく追加するライブラリ（ZIP 作成など）は、メンテナンスされていて依存の少ないものを選ぶ
-  - リリース前に `npm audit` と `cargo audit` を実行し、重大度 High 以上の脆弱性を残さない
-  - ダウンロードするファイル名はアプリ側で生成し（4-3）、利用者の入力をファイル名に使わない
-  - 既存の COOP/COEP ヘッダーの設定は本番（Docker）でも維持する
+- Logs: image data and detection results are never logged. Only errors and initialization status go to the browser console. On the server, nothing beyond the standard HF Space access log is recorded
+- Audits: none (no user data is handled)
+- Vulnerability management:
+  - New libraries (for ZIP creation etc.) must be maintained and have few dependencies
+  - Run `npm audit` and `cargo audit` before release and leave no vulnerability rated High or above
+  - Download file names are generated by the app (4-3) and never use user input
+  - The existing COOP/COEP header settings are kept in production (Docker)
 
 ---
 
-## 6. レビュー結果
+## 6. Review results
 
-### 6-1. 確定事項
+### 6-1. Decisions
 
-- 既存の Live Camera モードに、指定クラスの自動クロップ・ギャラリー・ダウンロードを追加する
-- 対象クラスは複数選べる。クロップは「新しく現れるたび」に行う
-- 信頼度しきい値は利用者が UI で変更できる
-- ギャラリーはメモリ上だけに持ち、リロードで消える（永続保存はスコープ外）
-- 個別ダウンロード、ZIP 一括ダウンロード、削除に対応する
-- PC とスマホの両方に対応し、前面/背面カメラを切り替えられる
-- HF Space の無料枠で運用し、処理はすべてブラウザ内で完結させる（画像を外部に送らない）
+- Add auto-crop for selected classes, a gallery and downloads to the existing Live Camera mode
+- Several target classes can be selected. Crops are taken "each time an object newly appears"
+- Users can change the confidence threshold in the UI
+- The gallery is held in memory only and lost on reload (persistent storage is out of scope)
+- Support individual download, bulk ZIP download and deletion
+- Support both PCs and phones, with front/rear camera switching
+- Run on the free HF Space tier, with all processing in the browser (images are never sent outside)
 
-### 6-2. 保留事項（【要確認】項目）と確認先
+### 6-2. Open items ([To confirm]) and who confirms them
 
-確認先はすべてプロダクトオーナー（ユーザー）。
+All are confirmed by the product owner (the user).
 
-| # | 項目 | 提案値 | 該当箇所 |
+| # | Item | Proposed value | Where |
 | --- | --- | --- | --- |
-| 1 | 新規出現の判定ルール | 同クラス IoU ≥ 0.3 で同一物体とみなす／15 フレーム未検出で消失 | 4-3 (1) |
-| 2 | 信頼度しきい値の範囲と初期値 | 0.25〜0.95、初期値 0.50 | F-04 |
-| 3 | ギャラリーの上限枚数と上限時の動作 | 200 枚、上限で自動停止して通知 | F-11 |
-| 4 | クロップの元解像度 | カメラの元解像度 | 4-3 (2) |
-| 5 | 画像形式 | JPEG（品質 0.92） | 4-3 (2) |
-| 6 | 対象外クラスのボックス表示 | 従来どおり全クラスを表示する | 4-3 (4) |
-| 7 | 性能目標値 | 5-2-2 の各値 | 5-2-2 |
+| 1 | Rule for new appearances | IoU ≥ 0.3 within the same class counts as the same object / gone after 15 undetected frames | 4-3 (1) |
+| 2 | Range and initial value of the confidence threshold | 0.25 to 0.95, initial value 0.50 | F-04 |
+| 3 | Gallery limit and behavior at the limit | 200 images; stops automatically and notifies at the limit | F-11 |
+| 4 | Source resolution of crops | The camera's full resolution | 4-3 (2) |
+| 5 | Image format | JPEG (quality 0.92) | 4-3 (2) |
+| 6 | Box display for non-target classes | Show all classes as before | 4-3 (4) |
+| 7 | Performance targets | The values in 5-2-2 | 5-2-2 |
 
-### 6-3. 次の設計フェーズで重点的に詰める論点
+### 6-3. Points to focus on in the next design phase
 
-- **同じフレームからの切り抜き**: 現在は推論用キャンバスの `ImageData` を Worker に**転送**しているため、推論後に元のフレームが手元に残らない。元解像度のフレームを保持する方法（`ImageBitmap` / 別キャンバス）と、推論中のメモリの持ち方を設計する
-- **トラッキングの実装場所**: トラッキングを TypeScript（UI 側）と Worker 側のどちらで行うか。信頼度しきい値で Rust 側の固定値 0.25 を使い続けるか、引数にするか
-- **ZIP ライブラリの選定**: fflate / JSZip などからサイズと速度で選ぶ
-- **カメラ切り替え時の後処理**: ストリームの停止・再取得の手順と、そのときの追跡状態のリセット
-- **画面レイアウト**: スマホ縦画面で、カメラ映像・クラス選択・ギャラリーをどう配置するか
-- **アスペクト比**: 推論は 640×480 だが、スマホのカメラは縦長や 16:9 の場合がある。正規化 bbox を元解像度に変換するときの座標の扱い
+- **Cropping from the same frame**: the inference canvas's `ImageData` is currently **transferred** to the Worker, so the original frame is no longer available after inference. Design how to keep the full-resolution frame (`ImageBitmap` / a separate canvas) and how memory is held during inference
+- **Where to implement tracking**: in TypeScript (UI side) or in the Worker? For the confidence threshold, keep the fixed 0.25 on the Rust side or make it a parameter?
+- **Choosing a ZIP library**: pick from fflate / JSZip and others by size and speed
+- **Cleanup when switching cameras**: the steps for stopping and requesting streams, and resetting tracking at that point
+- **Screen layout**: how to arrange the camera video, class selection and gallery on a phone in portrait
+- **Aspect ratio**: inference uses 640×480, but phone cameras may be portrait or 16:9. How to handle coordinates when converting the normalized bbox to full resolution
