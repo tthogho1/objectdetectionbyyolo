@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// 結合テスト: フロー1 フレームループと自動クロップ（IT-LOOP-001〜019）
+// Integration test: Flow 1 Frame loop and auto-crop (IT-LOOP-001 to 019)
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { DEFAULT_MODEL, MODELS } from '../../src/constants';
@@ -43,13 +43,13 @@ const crop = cropToJpeg as unknown as Mock;
 const startButton = () => screen.getByRole('button', { name: /Start auto-crop/ });
 const downloadName = (name: string) => ({ name: `Download ${name}` });
 
-describe('フレームループと自動クロップ', () => {
+describe('Frame loop and auto-crop', () => {
   beforeEach(() => {
     installEnv();
   });
   afterEach(uninstallEnv);
 
-  it('IT-LOOP-001 自動クロップ ON の検出が同じフレームの bitmap から切り抜かれる', async () => {
+  it('IT-LOOP-001 with auto-crop ON, detections are cropped from the bitmap of the same frame', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     await tick();
@@ -58,7 +58,7 @@ describe('フレームループと自動クロップ', () => {
     const bitmap = env.bitmaps[0];
     const d = lastDetect();
     expect(typeof d.frameId).toBe('number');
-    // 推論用キャンバスも同じ bitmap から描画される
+    // The inference canvas is drawn from the same bitmap too
     expect(env.ctx.drawImage.mock.calls[0][0]).toBe(bitmap);
 
     await respond({ type: 'detections', frameId: d.frameId, detections: [CUP()] });
@@ -66,14 +66,14 @@ describe('フレームループと自動クロップ', () => {
     expect(crop).toHaveBeenCalledTimes(1);
     expect(crop).toHaveBeenCalledWith(bitmap, [0.1, 0.1, 0.4, 0.5]);
     expect(galleryHeading()).toBe('Gallery 1 / 200');
-    // capturedAt = フレーム取得時刻（固定した BASE_TIME = 15:30:12.123）
+    // capturedAt = frame capture time (fixed BASE_TIME = 15:30:12.123)
     expect(screen.getByRole('button', downloadName('cup_20261204-153012-123_90.jpg'))).toBeInTheDocument();
     expect(cards()[0].querySelector('.gallery-time')).toHaveTextContent('15:30:12');
     expect(bitmap.close).toHaveBeenCalledTimes(1);
   });
 
-  describe.each([false, true])('IT-LOOP-002 応答前は次の detect を送らない (自動クロップ ON=%s)', on => {
-    it(`IT-LOOP-002 同時処理は1フレーム (ON=${on})`, async () => {
+  describe.each([false, true])('IT-LOOP-002 Does not send the next detect before a response (auto-crop ON=%s)', on => {
+    it(`IT-LOOP-002 one frame in progress at a time (ON=${on})`, async () => {
       await mountCameraMode();
       if (on) startAutoCrop('cup');
       const w = FakeWorker.last;
@@ -94,7 +94,7 @@ describe('フレームループと自動クロップ', () => {
     });
   });
 
-  it('IT-LOOP-003 自動クロップ OFF のときは bitmap を作らない', async () => {
+  it('IT-LOOP-003 no bitmap is created while auto-crop is OFF', async () => {
     await mountCameraMode();
     selectClass('cup');
 
@@ -104,7 +104,7 @@ describe('フレームループと自動クロップ', () => {
     expect(env.createImageBitmap).not.toHaveBeenCalled();
     expect(crop).not.toHaveBeenCalled();
     expect(galleryHeading()).toBe('Gallery 0 / 200');
-    expect(document.querySelectorAll('.bbox')).toHaveLength(1); // ボックスは更新される
+    expect(document.querySelectorAll('.bbox')).toHaveLength(1); // the boxes are updated
     expect(env.ctx.drawImage.mock.calls.every(c => c[0] instanceof HTMLVideoElement)).toBe(true);
 
     clickStart();
@@ -117,7 +117,7 @@ describe('フレームループと自動クロップ', () => {
     expect(env.createImageBitmap).toHaveBeenCalledTimes(2);
   });
 
-  it('IT-LOOP-004 古い frameId の応答は無視される', async () => {
+  it('IT-LOOP-004 responses with an old frameId are ignored', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     const w = FakeWorker.last;
@@ -125,7 +125,7 @@ describe('フレームループと自動クロップ', () => {
     const n = lastDetect().frameId;
     const bitmap = env.bitmaps[0];
 
-    // 1. 古い frameId
+    // 1. Old frameId
     await respond({ type: 'detections', frameId: n - 1, detections: [CUP()] });
     await tick();
     expect(galleryHeading()).toBe('Gallery 0 / 200');
@@ -134,7 +134,7 @@ describe('フレームループと自動クロップ', () => {
     expect(bitmap.close).not.toHaveBeenCalled();
     expect(env.log.warn).toHaveBeenCalledTimes(1);
 
-    // 2. frameId 未指定
+    // 2. No frameId
     await respond({ type: 'detections', detections: [CUP()] });
     await tick();
     expect(crop).not.toHaveBeenCalled();
@@ -142,17 +142,17 @@ describe('フレームループと自動クロップ', () => {
     expect(bitmap.close).not.toHaveBeenCalled();
     expect(env.log.warn).toHaveBeenCalledTimes(2);
 
-    // 3. 正しい応答
+    // 3. Correct response
     await respond({ type: 'detections', frameId: n, detections: [CUP()] });
     expect(crop).toHaveBeenCalledTimes(1);
     expect(galleryHeading()).toBe('Gallery 1 / 200');
     await tick();
     expect(w.detects).toHaveLength(2);
     await tick();
-    expect(w.detects).toHaveLength(2); // 次の detect はちょうど1回
+    expect(w.detects).toHaveLength(2); // the next detect is sent exactly once
   });
 
-  it('IT-LOOP-005 検出エラー後も bitmap を close して次フレームから継続する', async () => {
+  it('IT-LOOP-005 closes the bitmap after a detection error and continues with the next frame', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     const w = FakeWorker.last;
@@ -162,14 +162,14 @@ describe('フレームループと自動クロップ', () => {
     expect(env.log.warn).toHaveBeenCalled();
     expect(screen.queryByRole('alert')).toBeNull();
 
-    await cycle([CUP()]); // 手順2: 次の detect が送信される
+    await cycle([CUP()]); // step 2: the next detect is sent
     expect(w.detects).toHaveLength(2);
     expect(crop).toHaveBeenCalledTimes(1);
     expect(galleryHeading()).toBe('Gallery 1 / 200');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('IT-LOOP-005 frameId が不一致の error は無視される（in-flight 保持・次フレーム要求なし）', async () => {
+  it('IT-LOOP-005 an error with a mismatched frameId is ignored (in-flight kept, no next-frame request)', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     const w = FakeWorker.last;
@@ -182,7 +182,7 @@ describe('フレームループと自動クロップ', () => {
     expect(env.bitmaps[0].close).not.toHaveBeenCalled();
   });
 
-  it('IT-LOOP-006 連続30回の検出失敗でエラー状態になる（29回では継続）', async () => {
+  it('IT-LOOP-006 30 consecutive detection failures lead to the error state (29 continue)', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     const w = FakeWorker.last;
@@ -190,7 +190,7 @@ describe('フレームループと自動クロップ', () => {
     for (let i = 0; i < 29; i++) await cycleError();
     expect(screen.queryByText(MESSAGES.E01)).toBeNull();
     await tick();
-    expect(w.detects).toHaveLength(30); // 29回目の後も次の detect が送られる
+    expect(w.detects).toHaveLength(30); // the next detect is sent even after the 29th
 
     await respond({ type: 'error', phase: 'detect', frameId: lastDetect().frameId, message: 'boom' });
     expect(screen.getByText(MESSAGES.E01)).toBeInTheDocument();
@@ -203,7 +203,7 @@ describe('フレームループと自動クロップ', () => {
     expect(w.detects).toHaveLength(n);
   });
 
-  it('IT-LOOP-007 detections 受信で失敗カウンタが戻る', async () => {
+  it('IT-LOOP-007 receiving detections resets the failure counter', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     const w = FakeWorker.last;
@@ -218,8 +218,8 @@ describe('フレームループと自動クロップ', () => {
     expect(w.detects).toHaveLength(n + 1);
   });
 
-  describe('IT-LOOP-008 bitmap は全経路で必ず close される', () => {
-    it('IT-LOOP-008(a) 新規なし（対象外クラスのみ）', async () => {
+  describe('IT-LOOP-008 The bitmap is always closed on every path', () => {
+    it('IT-LOOP-008(a) nothing new (only non-target classes)', async () => {
       await mountCameraMode();
       startAutoCrop('cup');
       await cycle([PERSON()]);
@@ -227,7 +227,7 @@ describe('フレームループと自動クロップ', () => {
       expect(env.bitmaps[0].close).toHaveBeenCalledTimes(1);
     });
 
-    it('IT-LOOP-008(b) 新規あり: クロップ2件の完了まで close されない', async () => {
+    it('IT-LOOP-008(b) new objects: not closed until both crops finish', async () => {
       await mountCameraMode();
       startAutoCrop('cup');
       const pending = holdCrops();
@@ -242,7 +242,7 @@ describe('フレームループと自動クロップ', () => {
       expect(galleryHeading()).toBe('Gallery 2 / 200');
     });
 
-    it('IT-LOOP-008(c) クロップ失敗（reject）', async () => {
+    it('IT-LOOP-008(c) crop failure (reject)', async () => {
       await mountCameraMode();
       startAutoCrop('cup');
       crop.mockRejectedValueOnce(new Error('crop failed'));
@@ -250,7 +250,7 @@ describe('フレームループと自動クロップ', () => {
       expect(env.bitmaps[0].close).toHaveBeenCalledTimes(1);
     });
 
-    it('IT-LOOP-008(d) 応答時に自動クロップが OFF になっている', async () => {
+    it('IT-LOOP-008(d) auto-crop is OFF by the time of the response', async () => {
       await mountCameraMode();
       startAutoCrop('cup');
       await tick();
@@ -261,14 +261,14 @@ describe('フレームループと自動クロップ', () => {
       expect(crop).not.toHaveBeenCalled();
     });
 
-    it('IT-LOOP-008(e) 残り枠が 0', async () => {
+    it('IT-LOOP-008(e) 0 remaining slots', async () => {
       await mountCameraMode();
       startAutoCrop('cup', 'bottle');
       await seedGallery(199);
       const pending = holdCrops();
-      await cycle([cell(199)]); // フレームA: 保留中 → 残り枠 0
+      await cycle([cell(199)]); // frame A: held → 0 remaining slots
       expect(pending).toHaveLength(1);
-      await cycle([BOTTLE()]); // フレームB: 残り枠 0 → クロップなし
+      await cycle([BOTTLE()]); // frame B: 0 remaining slots → no crop
       expect(pending).toHaveLength(1);
       const [seed, a, b] = env.bitmaps;
       expect(b.close).toHaveBeenCalledTimes(1);
@@ -279,7 +279,7 @@ describe('フレームループと自動クロップ', () => {
     });
   });
 
-  it('IT-LOOP-009 上限到達で自動停止し通知を出す', async () => {
+  it('IT-LOOP-009 stops automatically at the limit and shows a notice', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     await seedGallery(199);
@@ -289,7 +289,7 @@ describe('フレームループと自動クロップ', () => {
     expect(galleryHeading()).toBe('Gallery 200 / 200');
     expect(statusText()).toBe('Limit reached');
     expect(screen.getByText(MESSAGES.W01)).toBeInTheDocument();
-    expect(startButton()).toBeDisabled(); // 自動クロップは OFF（Stop ではなく Start 表示）
+    expect(startButton()).toBeDisabled(); // auto-crop is OFF (shows Start, not Stop)
 
     const bitmaps = env.createImageBitmap.mock.calls.length;
     const crops = crop.mock.calls.length;
@@ -300,20 +300,20 @@ describe('フレームループと自動クロップ', () => {
     expect(env.createImageBitmap).toHaveBeenCalledTimes(bitmaps);
   });
 
-  it('IT-LOOP-010 並行クロップ中も上限を超えない', async () => {
+  it('IT-LOOP-010 never exceeds the limit even during parallel crops', async () => {
     await mountCameraMode();
     startAutoCrop('cup', 'bottle');
     await seedGallery(198);
     const pending = holdCrops();
 
-    await cycle([cell(198), cell(199)]); // フレームA（保留）
+    await cycle([cell(198), cell(199)]); // frame A (held)
     expect(pending).toHaveLength(2);
     const w = FakeWorker.last;
     const detectsBefore = w.detects.length;
 
-    await cycle([cell(0, 'bottle'), cell(1, 'bottle')]); // フレームB（A の保留中）
-    expect(w.detects.length).toBe(detectsBefore + 1); // クロップ完了を待たず次の detect が送信される
-    expect(pending).toHaveLength(2); // 追加の cropToJpeg なし
+    await cycle([cell(0, 'bottle'), cell(1, 'bottle')]); // frame B (while A is held)
+    expect(w.detects.length).toBe(detectsBefore + 1); // the next detect is sent without waiting for the crops
+    expect(pending).toHaveLength(2); // no additional cropToJpeg
     const [, , b] = env.bitmaps;
     expect(b.close).toHaveBeenCalledTimes(1);
 
@@ -322,9 +322,9 @@ describe('フレームループと自動クロップ', () => {
     expect(screen.getByText(MESSAGES.W01)).toBeInTheDocument();
   });
 
-  it('IT-LOOP-013 クラス・しきい値フィルタがクロップ対象とボックス強調に一致する', async () => {
+  it('IT-LOOP-013 the class and threshold filter agrees between crop targets and highlighted boxes', async () => {
     await mountCameraMode();
-    startAutoCrop('cup'); // しきい値は既定 0.50
+    startAutoCrop('cup'); // the threshold is the default 0.50
     const lowCup = det('cup', 0.3, [0.5, 0.6, 0.7, 0.9]);
     await cycle([CUP(), lowCup, PERSON()]);
 
@@ -341,7 +341,7 @@ describe('フレームループと自動クロップ', () => {
     expect(document.querySelectorAll('.bbox-highlight')).toHaveLength(0);
   });
 
-  it('IT-LOOP-013 しきい値ちょうど（0.50）の cup は対象になる', async () => {
+  it('IT-LOOP-013 a cup exactly at the threshold (0.50) is a target', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     await cycle([det('cup', 0.5, [0.2, 0.2, 0.5, 0.6])]);
@@ -349,7 +349,7 @@ describe('フレームループと自動クロップ', () => {
     expect(document.querySelectorAll('.bbox-highlight')).toHaveLength(1);
   });
 
-  it('IT-LOOP-014 停止してもクロップ中の処理は完了する', async () => {
+  it('IT-LOOP-014 crops in progress finish even after stopping', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     const pending = holdCrops();
@@ -369,7 +369,7 @@ describe('フレームループと自動クロップ', () => {
     expect(galleryHeading()).toBe('Gallery 1 / 200');
   });
 
-  it('IT-LOOP-015 アンマウントで Worker 終了・rAF 解除・in-flight bitmap close', async () => {
+  it('IT-LOOP-015 unmounting terminates the Worker, cancels rAF and closes the in-flight bitmap', async () => {
     const { unmount } = await mountCameraMode();
     startAutoCrop('cup');
     const w = FakeWorker.last;
@@ -388,10 +388,10 @@ describe('フレームループと自動クロップ', () => {
     expect(w.detects).toHaveLength(1);
     expect(env.raf.size).toBe(0);
     expect(crop).not.toHaveBeenCalled();
-    expect(env.log.error).not.toHaveBeenCalled(); // React の警告なし
+    expect(env.log.error).not.toHaveBeenCalled(); // no React warning
   });
 
-  it('IT-LOOP-015 StrictMode（effect 二重実行）でも frameId が重複しない', async () => {
+  it('IT-LOOP-015 frameIds do not repeat under StrictMode (effects run twice)', async () => {
     await mountCameraMode({ strict: true });
     startAutoCrop('cup');
     const ids = [await cycle([]), await cycle([]), await cycle([])];
@@ -401,7 +401,7 @@ describe('フレームループと自動クロップ', () => {
     expect(FakeWorker.instances[0].terminate).toHaveBeenCalled();
   });
 
-  it('IT-LOOP-016 createImageBitmap 失敗でフレームを捨てて継続する', async () => {
+  it('IT-LOOP-016 when createImageBitmap fails, drops the frame and continues', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     const w = FakeWorker.last;
@@ -415,15 +415,15 @@ describe('フレームループと自動クロップ', () => {
 
     await tick();
     expect(w.detects).toHaveLength(1);
-    expect(lastDetect().frameId).not.toBe(1); // 再利用されない
+    expect(lastDetect().frameId).not.toBe(1); // not reused
     expect(screen.queryByRole('alert')).toBeNull();
 
     await respond({ type: 'detections', frameId: lastDetect().frameId, detections: [CUP()] });
     expect(galleryHeading()).toBe('Gallery 1 / 200');
   });
 
-  describe('IT-LOOP-017 モデル初期化失敗で開始できない', () => {
-    it('IT-LOOP-017 init エラーで MSG-E01、開始不可、detect が送信されない', async () => {
+  describe('IT-LOOP-017 Cannot start when model initialization fails', () => {
+    it('IT-LOOP-017 an init error shows MSG-E01, prevents starting, and no detect is sent', async () => {
       await mountCameraMode({ ready: false });
       const w = FakeWorker.last;
       expect(screen.getAllByText(MESSAGES.I02).length).toBeGreaterThan(0);
@@ -444,7 +444,7 @@ describe('フレームループと自動クロップ', () => {
       expect(env.log.error.mock.calls.some(c => /ERROR/.test(String(c[0])))).toBe(true);
     });
 
-    it('IT-LOOP-017 Worker の onerror でも status=error になる', async () => {
+    it('IT-LOOP-017 the Worker onerror event also gives status=error', async () => {
       await mountCameraMode({ ready: false });
       await act(async () => {
         FakeWorker.last.onerror!({ message: 'worker crashed' });
@@ -457,7 +457,7 @@ describe('フレームループと自動クロップ', () => {
   it.each([
     [1280, 720, 640, 360],
     [720, 1280, 360, 640],
-  ])('IT-LOOP-018 detect メッセージの形式 (映像 %ix%i → 推論 %ix%i)', async (vw, vh, w, h) => {
+  ])('IT-LOOP-018 format of the detect message (video %ix%i → inference %ix%i)', async (vw, vh, w, h) => {
     env.video.width = vw;
     env.video.height = vh;
     await mountCameraMode();
@@ -473,27 +473,27 @@ describe('フレームループと自動クロップ', () => {
     expect(p.transfer![0]).toBe(p.msg.imageData.buffer);
   });
 
-  it('IT-LOOP-019 異常時の WARN ログに frameId が付き、画像・検出結果を出さない', async () => {
+  it('IT-LOOP-019 WARN logs on errors include the frameId, and images and detection results are never logged', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     const { info, warn, error, debug } = env.log;
-    [info, warn, error, debug].forEach(s => s.mockClear()); // セットアップ時の INFO を除外
+    [info, warn, error, debug].forEach(s => s.mockClear()); // exclude INFO logs from setup
 
-    // 正常フレーム10回（うち1回はクロップ成功）
+    // 10 normal frames (1 of them with a successful crop)
     await cycle([cell(0)]);
     for (let i = 0; i < 9; i++) await cycle([]);
     expect(info).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
 
-    // 検出エラー1回
+    // 1 detection error
     await cycleError('boom');
     expect(warn).toHaveBeenCalledTimes(1);
-    // クロップ失敗1回
+    // 1 crop failure
     crop.mockRejectedValueOnce(new Error('crop failed'));
     await cycle([cell(100)]);
     expect(warn).toHaveBeenCalledTimes(2);
-    // 古い frameId 1回
+    // 1 old frameId
     await tick();
     await respond({ type: 'detections', frameId: 9999, detections: [CUP()] });
     expect(warn).toHaveBeenCalledTimes(3);
@@ -517,13 +517,13 @@ describe('フレームループと自動クロップ', () => {
   });
 });
 
-describe('フレームループ（タイマー進行あり）', () => {
+describe('Frame loop (with timers advancing)', () => {
   beforeEach(() => {
     installEnv({ fakeTimeouts: true });
   });
   afterEach(uninstallEnv);
 
-  it('IT-LOOP-011 一部のクロップ失敗で MSG-W02 を出し、成功分を追加して継続する', async () => {
+  it('IT-LOOP-011 when some crops fail, shows MSG-W02, adds the successful ones and continues', async () => {
     await mountCameraMode();
     startAutoCrop('cup', 'bottle');
     crop.mockReset();
@@ -542,14 +542,14 @@ describe('フレームループ（タイマー進行あり）', () => {
 
     const w = FakeWorker.last;
     const before = w.detects.length;
-    await cycle([CUP(), BOTTLE()]); // 次フレームが処理される
+    await cycle([CUP(), BOTTLE()]); // the next frame is processed
     expect(w.detects.length).toBe(before + 1);
-    expect(crop).toHaveBeenCalledTimes(2); // 失敗した物体は再クロップされない
+    expect(crop).toHaveBeenCalledTimes(2); // the failed object is not cropped again
     expect(galleryHeading()).toBe('Gallery 1 / 200');
   });
 });
 
-describe('IT-LOOP-012 新規出現のみクロップされる（トラッカー連携）', () => {
+describe('IT-LOOP-012 Only new appearances are cropped (with the tracker)', () => {
   beforeEach(() => {
     installEnv();
   });
@@ -558,7 +558,7 @@ describe('IT-LOOP-012 新規出現のみクロップされる（トラッカー�
   it.each([
     [15, 2],
     [14, 1],
-  ])('IT-LOOP-012 cup を3フレーム → 未検出 %i フレーム → 再出現でギャラリー %i 件', async (missing, expected) => {
+  ])('IT-LOOP-012 cup for 3 frames → missing for %i frames → reappears, gallery has %i item(s)', async (missing, expected) => {
     await mountCameraMode();
     startAutoCrop('cup');
 
@@ -572,7 +572,7 @@ describe('IT-LOOP-012 新規出現のみクロップされる（トラッカー�
     expect(galleryHeading()).toBe(`Gallery ${expected} / 200`);
     expect(crop).toHaveBeenCalledTimes(expected);
     if (expected === 2) {
-      // 新しい順: 先頭が2回目（15:30:22.123）
+      // Newest first: the 2nd crop is at the front (15:30:22.123)
       const first = cards()[0];
       expect(
         within(first).getByRole('button', downloadName('cup_20261204-153022-123_90.jpg'))

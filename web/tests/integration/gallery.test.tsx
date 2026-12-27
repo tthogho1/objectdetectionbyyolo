@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// 結合テスト: フロー2 画面操作とギャラリー（CameraMode 経由: IT-GAL-001〜008, 012〜014）
+// Integration test: Flow 2 UI operations and gallery (through CameraMode: IT-GAL-001 to 008, 012 to 014)
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COCO_CLASSES } from '../../src/lib/cocoClasses';
@@ -41,13 +41,13 @@ const cardUrls = () => cards().map(c => c.querySelector('img')!.getAttribute('sr
 const highlighted = () => document.querySelectorAll('.bbox-highlight');
 const summary = (n: number) => screen.getByText(`Target classes (${n})`);
 
-describe('画面操作とギャラリー', () => {
+describe('UI operations and gallery', () => {
   beforeEach(() => {
     installEnv();
   });
   afterEach(uninstallEnv);
 
-  it('IT-GAL-001 開始可否（モデル準備前・対象0件）と理由表示', async () => {
+  it('IT-GAL-001 whether auto-crop can start (model not ready, 0 targets) and the reason shown', async () => {
     await mountCameraMode({ ready: false });
     expect(startButton()).toBeDisabled();
     expect(screen.getAllByText(MESSAGES.I02).length).toBeGreaterThan(0);
@@ -61,7 +61,7 @@ describe('画面操作とギャラリー', () => {
     expect(screen.queryByText(MESSAGES.I03)).toBeNull();
   });
 
-  it('IT-GAL-001 開始可否（カメラ取得失敗 NotAllowedError）', async () => {
+  it('IT-GAL-001 whether auto-crop can start (camera failure NotAllowedError)', async () => {
     env.camera.getUserMedia.mockRejectedValue(new DOMException('denied', 'NotAllowedError'));
     await mountCameraMode();
     selectClass('cup');
@@ -69,7 +69,7 @@ describe('画面操作とギャラリー', () => {
     expect(screen.getByText(MESSAGES.E03)).toBeInTheDocument();
   });
 
-  it('IT-GAL-001 開始可否（ギャラリー 200 件）', async () => {
+  it('IT-GAL-001 whether auto-crop can start (200 gallery items)', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     await seedGallery(200);
@@ -78,7 +78,7 @@ describe('画面操作とギャラリー', () => {
     expect(screen.getByText(MESSAGES.W01)).toBeInTheDocument();
   });
 
-  it('IT-GAL-002 開始でトラッカーがリセットされ、映っている物体は新規扱いになる', async () => {
+  it('IT-GAL-002 starting resets the tracker, and objects in view count as new', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     await cycle([CUP()]);
@@ -92,7 +92,7 @@ describe('画面操作とギャラリー', () => {
     expect(statusText()).toBe('● Collecting');
   });
 
-  it('IT-GAL-003 しきい値変更が強調表示とクロップ判定へ即時反映される（トラッカーはリセットされない）', async () => {
+  it('IT-GAL-003 threshold changes apply immediately to highlighting and crop decisions (the tracker is not reset)', async () => {
     await mountCameraMode();
     startAutoCrop('cup'); // 0.50
     const cup07 = () => det('cup', 0.7, [0.1, 0.1, 0.4, 0.5]);
@@ -115,28 +115,28 @@ describe('画面操作とギャラリー', () => {
     setThreshold(0.25);
     await cycle([cup07()]);
     expect(highlighted()).toHaveLength(1);
-    expect(galleryHeading()).toBe('Gallery 1 / 200'); // 再クロップされない
+    expect(galleryHeading()).toBe('Gallery 1 / 200'); // not cropped again
   });
 
-  it('IT-GAL-004 クラス選択変更で選択解除クラスの追跡が消え、再選択で新規扱いになる', async () => {
+  it('IT-GAL-004 changing the class selection removes tracks of deselected classes, and reselecting counts as new', async () => {
     await mountCameraMode();
     startAutoCrop('cup', 'bottle');
     await cycle([CUP(), BOTTLE()]);
     expect(galleryHeading()).toBe('Gallery 2 / 200');
     expect(summary(2)).toBeInTheDocument();
 
-    selectClass('cup'); // 解除
+    selectClass('cup'); // deselect
     expect(summary(1)).toBeInTheDocument();
     await cycle([CUP(), BOTTLE()]);
-    expect(galleryHeading()).toBe('Gallery 2 / 200'); // bottle は追跡継続中
+    expect(galleryHeading()).toBe('Gallery 2 / 200'); // bottle is still tracked
 
-    selectClass('cup'); // 再選択
+    selectClass('cup'); // select again
     expect(summary(2)).toBeInTheDocument();
     await cycle([CUP(), BOTTLE()]);
-    expect(galleryHeading()).toBe('Gallery 3 / 200'); // cup のみ新規
+    expect(galleryHeading()).toBe('Gallery 3 / 200'); // only cup is new
   });
 
-  it('IT-GAL-005 検索絞り込み中の全選択・全解除は表示中クラスのみ対象', async () => {
+  it('IT-GAL-005 during a search, select all / clear applies only to visible classes', async () => {
     await mountCameraMode();
     selectClass('person');
     const visible = COCO_CLASSES.filter(c => c.includes('cup'));
@@ -150,11 +150,11 @@ describe('画面操作とギャラリー', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
     visible.forEach(name => expect(screen.getByRole('checkbox', { name })).toBeChecked());
-    expect(summary(1 + visible.length)).toBeInTheDocument(); // person は維持
+    expect(summary(1 + visible.length)).toBeInTheDocument(); // person stays selected
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     visible.forEach(name => expect(screen.getByRole('checkbox', { name })).not.toBeChecked());
-    expect(summary(1)).toBeInTheDocument(); // person は選択のまま
+    expect(summary(1)).toBeInTheDocument(); // person stays selected
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search classes' }), { target: { value: '' } });
     expect(screen.getAllByRole('checkbox')).toHaveLength(80);
@@ -162,7 +162,7 @@ describe('画面操作とギャラリー', () => {
     expect(summary(1)).toBeInTheDocument();
   });
 
-  it('IT-GAL-006 個別削除で Object URL 解放・件数更新・離脱警告解除', async () => {
+  it('IT-GAL-006 deleting one item releases the Object URL, updates the count and removes the leave warning', async () => {
     const add = vi.spyOn(window, 'addEventListener');
     const remove = vi.spyOn(window, 'removeEventListener');
     const { onGalleryCountChange } = await mountCameraMode();
@@ -185,7 +185,7 @@ describe('画面操作とギャラリー', () => {
     expect(onGalleryCountChange.mock.calls.map(c => c[0])).toEqual([0, 2, 1, 0]);
   });
 
-  it('IT-GAL-007 上限通知中に削除すると通知が消え、再開は手動', async () => {
+  it('IT-GAL-007 deleting while the limit notice is showing clears the notice, and restarting is manual', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     await seedGallery(199);
@@ -206,7 +206,7 @@ describe('画面操作とギャラリー', () => {
     expect(statusText()).toBe('Limit reached');
   });
 
-  it('IT-GAL-008 全削除（DLG-01）: キャンセルで変化なし、OK で全 Object URL 解放', async () => {
+  it('IT-GAL-008 delete all (DLG-01): Cancel changes nothing, OK releases all Object URLs', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await mountCameraMode();
     startAutoCrop('cup');
@@ -229,7 +229,7 @@ describe('画面操作とギャラリー', () => {
     expect(zipButton()).toBeDisabled();
   });
 
-  it('IT-GAL-008 1件のときの確認文言は "Delete all 1 image?"', async () => {
+  it('IT-GAL-008 the confirmation text for 1 item is "Delete all 1 image?"', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await mountCameraMode();
     startAutoCrop('cup');
@@ -238,7 +238,7 @@ describe('画面操作とギャラリー', () => {
     expect(confirm).toHaveBeenCalledWith('Delete all 1 image?');
   });
 
-  it('IT-GAL-012 ギャラリー0件の表示', async () => {
+  it('IT-GAL-012 display with 0 gallery items', async () => {
     const add = vi.spyOn(window, 'addEventListener');
     await mountCameraMode();
     expect(galleryHeading()).toBe('Gallery 0 / 200');
@@ -248,7 +248,7 @@ describe('画面操作とギャラリー', () => {
     expect(beforeUnloadCalls(add)).toHaveLength(0);
   });
 
-  it('IT-GAL-013 新しい順の表示と、時刻（フレーム取得時刻）・ラベル・信頼度の表示', async () => {
+  it('IT-GAL-013 newest-first order, and display of time (frame capture time), label and confidence', async () => {
     await mountCameraMode();
     startAutoCrop('cup', 'bottle');
     const t1 = new Date(2026, 11, 4, 15, 30, 12).getTime();
@@ -256,7 +256,7 @@ describe('画面操作とギャラリー', () => {
 
     vi.setSystemTime(t1);
     await tick();
-    vi.setSystemTime(t1 + 7000); // クロップ完了時刻は取得時刻と異なる
+    vi.setSystemTime(t1 + 7000); // the crop finishes at a different time from the capture
     await respond({
       type: 'detections',
       frameId: lastDetect().frameId,
@@ -280,7 +280,7 @@ describe('画面操作とギャラリー', () => {
     expect(second.querySelector('img')).toHaveAttribute('src', 'blob:test-1');
   });
 
-  it('IT-GAL-014 アンマウントで全 Object URL を解放し、保留クロップ完了後の追加は拒否して URL を解放する', async () => {
+  it('IT-GAL-014 unmounting releases all Object URLs, and an addition from a held crop that finishes afterward is rejected and its URL released', async () => {
     const { unmount } = await mountCameraMode();
     startAutoCrop('cup');
     await cycle(cells(0, 3));
@@ -297,6 +297,6 @@ describe('画面操作とギャラリー', () => {
     const created = env.createObjectURL.mock.results.at(-1)!.value;
     expect(env.revokeObjectURL).toHaveBeenCalledWith(created);
     expect(env.revokeObjectURL).toHaveBeenCalledTimes(4);
-    expect(env.log.error).not.toHaveBeenCalled(); // React の警告なし
+    expect(env.log.error).not.toHaveBeenCalled(); // no React warning
   });
 });

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// 結合テスト共通ヘルパー（Worker / カメラ / rAF / createImageBitmap / canvas / URL / crypto / 時刻 のフェイク）。
-// 注意: cropToJpeg のモジュールモックは「各テストファイル先頭の vi.mock('../../src/lib/crop', ...)」で行う。
+// Shared helpers for the integration tests (fakes for Worker / camera / rAF / createImageBitmap / canvas / URL / crypto / time).
+// Note: the module mock of cropToJpeg is set up with "vi.mock('../../src/lib/crop', ...)" at the top of each test file.
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { vi, type Mock } from 'vitest';
@@ -9,7 +9,7 @@ import CameraMode from '../../src/components/CameraMode';
 import { cropToJpeg } from '../../src/lib/crop';
 import type { Detection, GalleryItem } from '../../src/types';
 
-// ---------------------------------------------------------------- Worker フェイク
+// ---------------------------------------------------------------- Worker fake
 export class FakeWorker {
   static instances: FakeWorker[] = [];
   static get last(): FakeWorker {
@@ -33,7 +33,7 @@ export class FakeWorker {
   }
 }
 
-// ---------------------------------------------------------------- 環境
+// ---------------------------------------------------------------- Environment
 export interface FakeBitmap {
   id: number;
   width: number;
@@ -94,7 +94,7 @@ export function makeStream(): FakeStream {
 
 export const cropResult = () => ({ blob: new Blob(['x'], { type: 'image/jpeg' }), width: 100, height: 100 });
 
-/** @param fakeTimeouts true のとき setTimeout / clearTimeout も偽装する（TRANSIENT_MESSAGE_MS などの検証用） */
+/** @param fakeTimeouts when true, setTimeout / clearTimeout are faked too (for checking TRANSIENT_MESSAGE_MS etc.) */
 export function installEnv(opts: { fakeTimeouts?: boolean; videoInputs?: number } = {}): Env {
   restores = [];
   FakeWorker.instances = [];
@@ -191,7 +191,7 @@ export function installEnv(opts: { fakeTimeouts?: boolean; videoInputs?: number 
 }
 
 export function uninstallEnv(): void {
-  cleanup(); // アンマウント（後片付け処理がモックを使うため、復元より先に行う）
+  cleanup(); // unmount (done before restoring, because the cleanup code uses the mocks)
   restores.reverse().forEach(fn => fn());
   restores = [];
   vi.useRealTimers();
@@ -200,12 +200,12 @@ export function uninstallEnv(): void {
   FakeWorker.instances = [];
 }
 
-// ---------------------------------------------------------------- 非同期の進め方
+// ---------------------------------------------------------------- Advancing asynchronous work
 export async function flush(): Promise<void> {
   for (let i = 0; i < 40; i++) await Promise.resolve();
 }
 
-/** rAF を1コマ進める（キュー済みコールバックをすべて実行し、Promise を解決させる）。 */
+/** Advances rAF by one frame (runs all queued callbacks and lets Promises resolve). */
 export async function tick(): Promise<void> {
   await act(async () => {
     const cbs = [...env.raf.values()];
@@ -230,7 +230,7 @@ export const lastDetect = () => FakeWorker.last.detects.at(-1)!.msg as {
   height: number;
 };
 
-/** 1フレーム進めて、送信された detect に detections を返す。frameId を返す。 */
+/** Advances one frame and returns detections for the detect that was sent. Returns the frameId. */
 export async function cycle(dets: Detection[]): Promise<number> {
   const before = FakeWorker.last.detects.length;
   await tick();
@@ -240,7 +240,7 @@ export async function cycle(dets: Detection[]): Promise<number> {
   return frameId;
 }
 
-/** 1フレーム進めて、送信された detect に error(phase=detect) を返す。 */
+/** Advances one frame and returns error (phase=detect) for the detect that was sent. */
 export async function cycleError(message = 'boom'): Promise<number> {
   const before = FakeWorker.last.detects.length;
   await tick();
@@ -252,7 +252,7 @@ export async function cycleError(message = 'boom'): Promise<number> {
 
 export const ready = () => respond({ type: 'ready' });
 
-// ---------------------------------------------------------------- 描画
+// ---------------------------------------------------------------- Rendering
 export async function mountCameraMode(opts: { strict?: boolean; ready?: boolean } = {}) {
   const onGalleryCountChange = vi.fn();
   const onSwitchToImage = vi.fn();
@@ -280,7 +280,7 @@ export const banners = () => [...document.querySelectorAll<HTMLElement>('.status
 export const setThreshold = (v: number) =>
   fireEvent.change(screen.getByRole('slider'), { target: { value: String(v) } });
 
-// ---------------------------------------------------------------- データ
+// ---------------------------------------------------------------- Data
 export const det = (label: string, confidence: number, bbox: Detection['bbox']): Detection => ({
   label,
   confidence,
@@ -289,7 +289,7 @@ export const det = (label: string, confidence: number, bbox: Detection['bbox']):
 export const CUP = (): Detection => det('cup', 0.9, [0.1, 0.1, 0.4, 0.5]);
 export const BOTTLE = (): Detection => det('bottle', 0.8, [0.6, 0.2, 0.8, 0.7]);
 export const PERSON = (): Detection => det('person', 0.7, [0.3, 0.1, 0.9, 0.95]);
-/** 互いに重ならない 200 個のセル（IoU=0）。 */
+/** 200 cells that do not overlap each other (IoU=0). */
 export const cell = (i: number, label = 'cup', confidence = 0.9): Detection => {
   const x = 0.01 + (i % 15) * 0.065;
   const y = 0.01 + Math.floor(i / 15) * 0.07;
@@ -298,12 +298,12 @@ export const cell = (i: number, label = 'cup', confidence = 0.9): Detection => {
 export const cells = (from: number, to: number, label = 'cup') =>
   Array.from({ length: to - from }, (_, k) => cell(from + k, label));
 
-/** 自動クロップ ON の状態で、n 件のクロップを1フレームで投入する。 */
+/** With auto-crop ON, submits n crops in one frame. */
 export async function seedGallery(n: number, label = 'cup') {
   await cycle(cells(0, n, label));
 }
 
-/** cropToJpeg を保留にし、テストから完了/失敗させる。 */
+/** Holds cropToJpeg so that the test can complete it or make it fail. */
 export function holdCrops() {
   const pending: { bbox: unknown; resolve: () => void; reject: (e?: unknown) => void }[] = [];
   (cropToJpeg as unknown as Mock).mockImplementation(

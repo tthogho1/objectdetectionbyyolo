@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// 結合テスト: フロー2 ダウンロード系（CropGallery × download × zip: IT-GAL-009〜011）
+// Integration test: Flow 2 Downloads (CropGallery × download × zip: IT-GAL-009 to 011)
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import CropGallery from '../../src/components/CropGallery';
@@ -22,14 +22,14 @@ function renderGallery() {
   return { items, onRemove, onClear };
 }
 
-describe('ギャラリーのダウンロード', () => {
+describe('Gallery downloads', () => {
   beforeEach(() => {
     installEnv({ fakeTimeouts: true });
     zip.mockReset();
   });
   afterEach(uninstallEnv);
 
-  it('IT-GAL-009 個別ダウンロードは正しい href・download 名で click し、Object URL を解放しない', () => {
+  it('IT-GAL-009 individual download clicks with the correct href and download name and does not release the Object URL', () => {
     const clicks = spyAnchorClicks();
     const { items } = renderGallery();
 
@@ -46,7 +46,7 @@ describe('ギャラリーのダウンロード', () => {
     expect(galleryHeading()).toBe('Gallery 2 / 200');
   });
 
-  it('IT-GAL-010 ZIP 作成中は二重実行できない（MSG-I04）', async () => {
+  it('IT-GAL-010 cannot run twice during ZIP creation (MSG-I04)', async () => {
     const clicks = spyAnchorClicks();
     let resolveZip!: (b: Blob) => void;
     zip.mockImplementation(() => new Promise<Blob>(r => (resolveZip = r)));
@@ -73,7 +73,7 @@ describe('ギャラリーのダウンロード', () => {
     expect(zipButton()).toBeEnabled();
     expect(galleryHeading()).toBe('Gallery 2 / 200');
 
-    // 一時 Object URL は約1秒後に解放される
+    // The temporary Object URL is released after about 1 second
     const tmpUrl = env.createObjectURL.mock.results.at(-1)!.value;
     expect(env.revokeObjectURL).not.toHaveBeenCalled();
     act(() => {
@@ -82,7 +82,7 @@ describe('ギャラリーのダウンロード', () => {
     expect(env.revokeObjectURL).toHaveBeenCalledWith(tmpUrl);
   });
 
-  it('IT-GAL-011 ZIP 失敗で MSG-E06 を表示し、ギャラリーは残り再実行できる', async () => {
+  it('IT-GAL-011 a ZIP failure shows MSG-E06, keeps the gallery and allows a retry', async () => {
     const clicks = spyAnchorClicks();
     zip.mockRejectedValueOnce(new Error('zip failed')).mockResolvedValueOnce(new Blob(['z']));
     renderGallery();
