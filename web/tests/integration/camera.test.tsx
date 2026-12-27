@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// 結合テスト: フロー3 カメラとモード切替（IT-CAM-001〜013）
+// Integration test: Flow 3 Camera and mode switching (IT-CAM-001 to 013)
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import App from '../../src/App';
@@ -50,7 +50,7 @@ async function clickMode(name: 'Live Camera' | 'Upload Image') {
   fireEvent.click(modeButton(name));
   await settleAsync();
 }
-/** App で Live Camera に切り替え、Worker を ready にして、cup を n 件クロップする。 */
+/** Switches to Live Camera in App, makes the Worker ready and crops n cups. */
 async function appWithCrops(n: number) {
   await mountApp();
   await clickMode('Live Camera');
@@ -64,13 +64,13 @@ const wideCameraWithTwoInputs = () => {
   env.camera.devices = ['videoinput', 'videoinput'];
 };
 
-describe('カメラとモード切替', () => {
+describe('Camera and mode switching', () => {
   beforeEach(() => {
     installEnv();
   });
   afterEach(uninstallEnv);
 
-  it('IT-CAM-001 カメラ起動の getUserMedia 引数と video への接続', async () => {
+  it('IT-CAM-001 getUserMedia arguments on camera start and connection to the video', async () => {
     const { container } = await mountCameraMode();
     expect(env.camera.getUserMedia).toHaveBeenCalledTimes(1);
     expect(env.camera.getUserMedia.mock.calls[0][0]).toEqual({
@@ -80,7 +80,7 @@ describe('カメラとモード切替', () => {
     const video = container.querySelector('video')!;
     expect(video.srcObject).toBe(env.camera.streams[0]);
 
-    // 映像サイズ読み込み後に縦横比が映像に合う（縦画面 720x1280）
+    // After the video size loads, the aspect ratio matches the video (portrait 720x1280)
     env.video.width = 720;
     env.video.height = 1280;
     act(() => {
@@ -90,7 +90,7 @@ describe('カメラとモード切替', () => {
     expect(parseFloat(wrapper.style.getPropertyValue('--ar'))).toBeCloseTo(720 / 1280, 4);
   });
 
-  it('IT-CAM-002 カメラ切替でトラック stop → facingMode 反転 → tracker.reset、ON/OFF は維持', async () => {
+  it('IT-CAM-002 switching cameras stops tracks → flips facingMode → tracker.reset, and ON/OFF is kept', async () => {
     wideCameraWithTwoInputs();
     await mountCameraMode();
     startAutoCrop('cup');
@@ -105,7 +105,7 @@ describe('カメラとモード切替', () => {
     expect(env.camera.getUserMedia.mock.calls[1][0].video.facingMode).toEqual({ ideal: 'user' });
     expect(statusText()).toBe('● Collecting');
 
-    await cycle([CUP()]); // トラッカーがリセットされ、新規扱い
+    await cycle([CUP()]); // the tracker was reset, so this counts as new
     expect(galleryHeading()).toBe('Gallery 2 / 200');
 
     fireEvent.click(switchButton());
@@ -114,14 +114,14 @@ describe('カメラとモード切替', () => {
     expect(env.camera.getUserMedia.mock.calls[2][0].video.facingMode).toEqual({ ideal: 'environment' });
   });
 
-  describe('IT-CAM-003 切替の競合', () => {
-    it('IT-CAM-003 取得待ち中の切替は無視され、解決後にストリームが接続される', async () => {
+  describe('IT-CAM-003 Races during switching', () => {
+    it('IT-CAM-003 switching while a request is pending is ignored, and the stream is connected after it resolves', async () => {
       wideCameraWithTwoInputs();
       env.camera.holding = true;
       const { container } = await mountCameraMode({ ready: false });
       expect(env.camera.pending).toHaveLength(1);
 
-      // 取得待ち中（切替ボタンが出ていれば押す）
+      // Request pending (press the switch button if it is shown)
       queryAllSwitch().forEach(b => fireEvent.click(b));
       expect(env.camera.getUserMedia).toHaveBeenCalledTimes(1);
 
@@ -134,7 +134,7 @@ describe('カメラとモード切替', () => {
       expect(switchButton()).toBeEnabled();
     });
 
-    it('IT-CAM-003 カメラ起動後、2回目の取得待ち中にさらに切替を押しても getUserMedia は増えない', async () => {
+    it('IT-CAM-003 after the camera starts, pressing switch again while the 2nd request is pending does not add getUserMedia calls', async () => {
       wideCameraWithTwoInputs();
       await mountCameraMode({ ready: false });
       env.camera.holding = true;
@@ -143,12 +143,12 @@ describe('カメラとモード切替', () => {
       await settleAsync();
       expect(env.camera.getUserMedia).toHaveBeenCalledTimes(2);
 
-      fireEvent.click(switchButton()); // 取得待ち中の切替
+      fireEvent.click(switchButton()); // switch while the request is pending
       await settleAsync();
       expect(env.camera.getUserMedia).toHaveBeenCalledTimes(2);
     });
 
-    it('IT-CAM-003 古い要求のストリームが後から解決しても全トラック stop され、video には最新の要求のみ設定される', async () => {
+    it('IT-CAM-003 a stream from an old request that resolves later has all tracks stopped, and only the latest request is set on the video', async () => {
       wideCameraWithTwoInputs();
       const { container } = await mountCameraMode({ ready: false });
       env.camera.holding = true;
@@ -160,7 +160,7 @@ describe('カメラとモード切替', () => {
       const requests = [...env.camera.pending];
       expect(requests.length).toBeGreaterThan(0);
 
-      // 新しい要求から先に解決し、古い要求を後から解決する
+      // Resolve the new request first, then the old one
       for (const p of [...requests].reverse()) {
         await act(async () => {
           p.resolve();
@@ -178,9 +178,9 @@ describe('カメラとモード切替', () => {
     [1, ['videoinput'], false],
     [2, ['videoinput', 'videoinput'], true],
     [0, [], false],
-    ['videoinput 1台 + audioinput 2台', ['videoinput', 'audioinput', 'audioinput'], false],
-  ] as [number | string, string[], boolean][])('IT-CAM-004 切替ボタンの表示条件', (label, devices, shown) => {
-    it(`IT-CAM-004 ${label} のとき切替ボタン表示=${shown}`, async () => {
+    ['1 videoinput + 2 audioinput', ['videoinput', 'audioinput', 'audioinput'], false],
+  ] as [number | string, string[], boolean][])('IT-CAM-004 When the switch button is shown', (label, devices, shown) => {
+    it(`IT-CAM-004 with ${label}, switch button shown=${shown}`, async () => {
       env.camera.devices = devices;
       await mountCameraMode();
       expect(queryAllSwitch().length).toBe(shown ? 1 : 0);
@@ -188,12 +188,12 @@ describe('カメラとモード切替', () => {
   });
 
   describe.each([
-    ['(a) navigator.mediaDevices が未定義', null, MESSAGES.E02, false],
+    ['(a) navigator.mediaDevices is undefined', null, MESSAGES.E02, false],
     ['(b) NotAllowedError', cameraDeniedError('NotAllowedError', 'denied'), MESSAGES.E03, true],
     ['(c) NotFoundError', cameraDeniedError('NotFoundError', 'none'), MESSAGES.E04, true],
     ['(d) NotReadableError', cameraDeniedError('NotReadableError', 'busy'), MESSAGES.E05, true],
-    ['(e) 未知のエラー', new Error('x'), MESSAGES.E05, true],
-  ] as [string, Error | null, string, boolean][])('IT-CAM-005 カメラエラー種別ごとの表示', (label, err, message, hasDetail) => {
+    ['(e) unknown error', new Error('x'), MESSAGES.E05, true],
+  ] as [string, Error | null, string, boolean][])('IT-CAM-005 Display for each camera error type', (label, err, message, hasDetail) => {
     it(`IT-CAM-005 ${label}`, async () => {
       const confirm = vi.spyOn(window, 'confirm');
       if (err === null) {
@@ -207,7 +207,7 @@ describe('カメラとモード切替', () => {
       expect(screen.getByText(message)).toBeInTheDocument();
       const useUpload = screen.getByRole('button', { name: 'Use Upload Image' });
 
-      // ERROR ログ
+      // ERROR log
       expect(env.log.error.mock.calls.some(c => /ERROR/.test(String(c[0])))).toBe(true);
       if (hasDetail) {
         const text = env.log.error.mock.calls.map(c => c.join(' ')).join('\n');
@@ -223,7 +223,7 @@ describe('カメラとモード切替', () => {
     });
   });
 
-  it('IT-CAM-006 カメラエラーで自動クロップが停止し、開始不可になる（ギャラリーは保持）', async () => {
+  it('IT-CAM-006 a camera error stops auto-crop and prevents starting it (the gallery is kept)', async () => {
     wideCameraWithTwoInputs();
     await mountCameraMode();
     startAutoCrop('cup');
@@ -236,7 +236,7 @@ describe('カメラとモード切替', () => {
 
     expect(screen.getByText(MESSAGES.E05)).toBeInTheDocument();
     expect(statusText()).toBe('Error');
-    expect(startButton()).toBeDisabled(); // Stop ではなく Start 表示 = OFF
+    expect(startButton()).toBeDisabled(); // shows Start, not Stop = OFF
     expect(galleryHeading()).toBe('Gallery 1 / 200');
     expect(zipButton()).toBeEnabled();
     expect(deleteAll()).toBeEnabled();
@@ -244,7 +244,7 @@ describe('カメラとモード切替', () => {
     expect(within(cards()[0]).getByRole('button', { name: /^Delete / })).toBeEnabled();
   });
 
-  it('IT-CAM-007 再生中にトラックが終了（onended）したら CAMERA_IN_USE 扱い（MSG-E05）で自動クロップ停止', async () => {
+  it('IT-CAM-007 a track ending during playback (onended) is treated as CAMERA_IN_USE (MSG-E05) and stops auto-crop', async () => {
     await mountCameraMode();
     startAutoCrop('cup');
     expect(statusText()).toBe('● Collecting');
@@ -257,7 +257,7 @@ describe('カメラとモード切替', () => {
     expect(startButton()).toBeDisabled();
   });
 
-  it('IT-CAM-008 表示優先順位: E01 > カメラエラー', async () => {
+  it('IT-CAM-008 display priority: E01 > camera error', async () => {
     env.camera.getUserMedia.mockRejectedValue(cameraDeniedError('NotAllowedError', 'denied'));
     await mountCameraMode({ ready: false });
     await respond({ type: 'error', phase: 'init', message: 'fetch failed' });
@@ -267,7 +267,7 @@ describe('カメラとモード切替', () => {
     expect(screen.queryByText(MESSAGES.E03)).toBeNull();
   });
 
-  it('IT-CAM-008 表示優先順位: カメラエラー > W01、カメラエラー解消後に W01', async () => {
+  it('IT-CAM-008 display priority: camera error > W01, then W01 once the camera error clears', async () => {
     wideCameraWithTwoInputs();
     await mountCameraMode();
     startAutoCrop('cup');
@@ -282,13 +282,13 @@ describe('カメラとモード切替', () => {
     expect(screen.getByText(MESSAGES.E05)).toBeInTheDocument();
     expect(screen.queryByText(MESSAGES.W01)).toBeNull();
 
-    fireEvent.click(switchButton()); // 再取得に成功 → カメラエラー解消
+    fireEvent.click(switchButton()); // the new request succeeds → camera error clears
     await settleAsync();
     expect(banners()).toHaveLength(1);
     expect(screen.getByText(MESSAGES.W01)).toBeInTheDocument();
   });
 
-  it('IT-CAM-009 DLG-03: ギャラリーありで Upload Image に切り替える際の確認（キャンセル / OK）', async () => {
+  it('IT-CAM-009 DLG-03: confirmation when switching to Upload Image with a non-empty gallery (Cancel / OK)', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await appWithCrops(2);
     const cameraWorker = FakeWorker.last;
@@ -314,31 +314,31 @@ describe('カメラとモード切替', () => {
     urls.forEach(u => expect(env.revokeObjectURL).toHaveBeenCalledWith(u));
   });
 
-  it('IT-CAM-009 1件のときは "1 image" と表示される', async () => {
+  it('IT-CAM-009 with 1 item, "1 image" is shown', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await appWithCrops(1);
     await clickMode('Upload Image');
     expect(confirm).toHaveBeenCalledWith('Switching modes will discard 1 image in the gallery. Continue?');
   });
 
-  it('IT-CAM-010 ギャラリーが空のときは確認なしで切り替わる（全削除後も同様）', async () => {
+  it('IT-CAM-010 with an empty gallery, switches without confirmation (also after deleting all)', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await appWithCrops(1);
 
     fireEvent.click(deleteAll()); // DLG-01
     expect(confirm).toHaveBeenCalledTimes(1);
     await clickMode('Upload Image');
-    expect(confirm).toHaveBeenCalledTimes(1); // モード切替では呼ばれない
+    expect(confirm).toHaveBeenCalledTimes(1); // not called for the mode switch
     expect(document.querySelector('.image-detector')).not.toBeNull();
 
     await clickMode('Live Camera');
     expect(env.camera.getUserMedia).toHaveBeenCalledTimes(2);
     expect(galleryHeading()).toBe('Gallery 0 / 200');
-    expect(startButton()).toBeInTheDocument(); // Stop ではなく Start 表示 = OFF
+    expect(startButton()).toBeInTheDocument(); // shows Start, not Stop = OFF
     expect(screen.queryByRole('button', { name: /Stop auto-crop/ })).toBeNull();
   });
 
-  it('IT-CAM-011 beforeunload はギャラリー ≥1 の間だけ登録される（DLG-02）', async () => {
+  it('IT-CAM-011 beforeunload is registered only while the gallery has ≥1 item (DLG-02)', async () => {
     const fireUnload = () => {
       const ev = new Event('beforeunload', { cancelable: true });
       Object.defineProperty(ev, 'returnValue', { writable: true, value: undefined });
@@ -364,8 +364,8 @@ describe('カメラとモード切替', () => {
     expect(fireUnload().defaultPrevented).toBe(false);
   });
 
-  describe('IT-CAM-012 アンマウントの後片付け（カメラ）', () => {
-    it('IT-CAM-012(a) 起動済みでアンマウントすると全トラック stop・srcObject 解除', async () => {
+  describe('IT-CAM-012 Cleanup on unmount (camera)', () => {
+    it('IT-CAM-012(a) unmounting after the camera has started stops all tracks and clears srcObject', async () => {
       const { container, unmount } = await mountCameraMode();
       const video = container.querySelector('video')!;
       const stream = env.camera.streams[0];
@@ -376,7 +376,7 @@ describe('カメラとモード切替', () => {
       expect(video.srcObject).toBeNull();
     });
 
-    it('IT-CAM-012(b) 取得待ち中にアンマウントし後から解決したストリームも停止される', async () => {
+    it('IT-CAM-012(b) a stream that resolves after unmounting during a pending request is also stopped', async () => {
       env.camera.holding = true;
       const { container, unmount } = await mountCameraMode({ ready: false });
       const video = container.querySelector('video')!;
@@ -388,11 +388,11 @@ describe('カメラとモード切替', () => {
         await flush();
       });
       env.camera.streams[0].tracks.forEach(t => expect(t.stop).toHaveBeenCalled());
-      expect(video.srcObject ?? null).toBeNull(); // 以降 video へ接続されない
+      expect(video.srcObject ?? null).toBeNull(); // not connected to the video afterward
     });
   });
 
-  it('IT-CAM-013 初期表示は SCR-02 で、Live Camera 選択時にのみ getUserMedia が呼ばれる', async () => {
+  it('IT-CAM-013 the initial view is SCR-02, and getUserMedia is called only when Live Camera is selected', async () => {
     await mountApp();
     expect(env.camera.getUserMedia).not.toHaveBeenCalled();
     expect(document.querySelector('.image-detector')).not.toBeNull();
@@ -403,35 +403,35 @@ describe('カメラとモード切替', () => {
     expect(screen.getByText(MESSAGES.I01)).toBeInTheDocument();
     const stream = env.camera.streams[0];
 
-    await clickMode('Upload Image'); // ギャラリー空 → 確認なし
+    await clickMode('Upload Image'); // empty gallery → no confirmation
     stream.tracks.forEach(t => expect(t.stop).toHaveBeenCalled());
     expect(screen.getByText(MESSAGES.I01)).toBeInTheDocument();
   });
 });
 
-describe('カメラ（タイマー進行あり）', () => {
+describe('Camera (with timers advancing)', () => {
   beforeEach(() => {
     installEnv({ fakeTimeouts: true });
   });
   afterEach(uninstallEnv);
 
-  it('IT-CAM-008 表示優先順位: W01 > W02、W01 解消後に W02', async () => {
+  it('IT-CAM-008 display priority: W01 > W02, then W02 once W01 clears', async () => {
     await mountCameraMode();
     startAutoCrop('cup', 'bottle');
     await seedGallery(199);
 
     crop.mockRejectedValueOnce(new Error('crop failed'));
-    await cycle([cell(199)]); // クロップ失敗 → W02
+    await cycle([cell(199)]); // crop fails → W02
     expect(banners()).toHaveLength(1);
     expect(screen.getByText(MESSAGES.W02)).toBeInTheDocument();
 
-    await cycle([det('bottle', 0.9, [0.5, 0.5, 0.6, 0.6])]); // 200 件到達 → W01（W02 も有効なまま）
+    await cycle([det('bottle', 0.9, [0.5, 0.5, 0.6, 0.6])]); // reaches 200 items → W01 (W02 is still active)
     expect(galleryHeading()).toBe('Gallery 200 / 200');
     expect(banners()).toHaveLength(1);
     expect(screen.getByText(MESSAGES.W01)).toBeInTheDocument();
     expect(screen.queryByText(MESSAGES.W02)).toBeNull();
 
-    fireEvent.click(within(cards()[0]).getByRole('button', { name: /^Delete / })); // W01 解消
+    fireEvent.click(within(cards()[0]).getByRole('button', { name: /^Delete / })); // clears W01
     expect(banners()).toHaveLength(1);
     expect(screen.getByText(MESSAGES.W02)).toBeInTheDocument();
   });

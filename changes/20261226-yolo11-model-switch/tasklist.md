@@ -1,38 +1,38 @@
-# タスクリスト: YOLO11n の追加とモデル切り替え
+# Task list: add YOLO11n and model switching
 
-作成日: 2026-12-26  
-ステータス: 完了
+Created: 2026-12-26  
+Status: Done
 
-## 機能概要
+## Feature summary
 
-YOLOv8n に加えて YOLO11n を Rust/WASM に実装し、画面のドロップダウンで切り替えられるようにする。推論時間も表示し、利用者の端末で両モデルを比較できるようにする。実装の前に、両モデルで共有する処理を整理する。
+Implement YOLO11n in Rust/WASM alongside YOLOv8n and let the user switch between them with a dropdown. Also show the inference time so users can compare both models on their own device. Before that, tidy up the code both models share.
 
-## 受け入れ条件
+## Acceptance criteria
 
-- YOLOv8n の検出結果が変更前と変わらない（例外: SPPF のプーリング境界の不具合を修正し、Ultralytics の出力に一致させた）
-- YOLO11n の出力が Ultralytics の出力と一致する（許容誤差内）
-- Live Camera / Upload Image の両方でモデルを切り替えられる。既定は YOLO11n
-- 切り替え後に、前のモデルの検出枠・追跡が残らない
-- `cargo test`、`npm run build`、`npm test` が通る
+- YOLOv8n detection results are unchanged (exception: a bug at the SPPF pooling border was fixed so the output matches Ultralytics)
+- YOLO11n output matches Ultralytics output (within tolerance)
+- The model can be switched in both Live Camera and Upload Image. The default is YOLO11n
+- After switching, no boxes or tracks from the previous model remain
+- `cargo test`, `npm run build` and `npm test` pass
 
-## タスク
+## Tasks
 
-### グループ1: Rust の整理
-- [x] T1: `yolo.rs` を `yolo/`（blocks / head / image_ops / v8）に分割し、BN の畳み込みへの統合と後処理の効率化を行う
+### Group 1: Tidy up the Rust code
+- [x] T1: Split `yolo.rs` into `yolo/` (blocks / head / image_ops / v8), fold BN into the convolutions and make post-processing more efficient
 
-### グループ2: YOLO11n（T1 完了後）
-- [x] T2: `scripts/convert_yolo11.py` と `web/public/yolo11n.safetensors`
-- [x] T3: `yolo/v11.rs`、深さ方向畳み込み、`Model` による切り替え、`init(modelPath, modelType)`
+### Group 2: YOLO11n (after T1)
+- [x] T2: `scripts/convert_yolo11.py` and `web/public/yolo11n.safetensors`
+- [x] T3: `yolo/v11.rs`, depthwise convolution, switching through `Model`, `init(modelPath, modelType)`
 
-### グループ3: Web（T3 完了後）
-- [x] T4: `MODELS` / `ModelId`、Worker、`useDetectorWorker` の対応
-- [x] T5: `ModelSelector`、推論時間の表示、`ImageDetector` の Worker 処理の共通化
+### Group 3: Web (after T3)
+- [x] T4: Support in `MODELS` / `ModelId`, the Worker and `useDetectorWorker`
+- [x] T5: `ModelSelector`, inference time display, shared Worker handling for `ImageDetector`
 
-### グループ4: 確認
-- [x] T6: 自動テストの追加と実行
-- [x] T7: 実ブラウザでの動作確認と速度比較
-- [x] T8: README・CLAUDE.md の更新
-- [x] T9: 設計書（`docs/specs/`）・テスト仕様書（`docs/tests/`）の更新
-- [x] T10: 初期モデルを YOLO11n に変更
-- [x] T11: Upload Image の検出枠の位置ずれを修正
-- [x] T12: 4観点のコードレビュー（致命的・高・中・低の指摘に対応）
+### Group 4: Checks
+- [x] T6: Add and run automated tests
+- [x] T7: Check behavior and compare speed in a real browser
+- [x] T8: Update README and CLAUDE.md
+- [x] T9: Update the design documents (`docs/specs/`) and test specifications (`docs/tests/`)
+- [x] T10: Make YOLO11n the default model
+- [x] T11: Fix misplaced detection boxes in Upload Image
+- [x] T12: Code review from 4 viewpoints (critical, high, medium and low findings addressed)

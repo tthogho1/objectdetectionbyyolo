@@ -1,74 +1,74 @@
-# アイデアサマリー：カメラ検出オブジェクトの自動クロップ機能
+# Idea summary: automatic cropping of objects detected by the camera
 
-作成日: 2026-12-04
-対象プロジェクト: objectdetectionbyyolo（YOLOv8n × Rust/Candle → WASM × React）
+Created: 2026-12-04
+Target project: objectdetectionbyyolo (YOLOv8n × Rust/Candle → WASM × React)
 
 ---
 
-## 1. 位置づけ
+## 1. Positioning
 
-既存アプリへの**機能追加**。ゼロから作るのではなく、今の実装を土台に拡張する。
+This is a **feature addition** to an existing app. It extends the current implementation rather than starting from scratch.
 
-### 既存実装（現状）
+### Existing implementation (current state)
 
-- Rust（Candle）で書いた YOLOv8n を WASM にコンパイルし、Web Worker でブラウザ内推論する
-- Webカメラ映像をリアルタイムに検出し、バウンディングボックスを重ねて表示する（`Camera.tsx` / `App.tsx`）
-- 静止画アップロードモードでは、検出結果ごとに切り抜きを表示する（`ImageDetector.tsx` / `DetectionCrops.tsx`）
-- Hugging Face Space（Docker SDK、port 7860）で公開している
-- 検出のしきい値は Rust 側で固定（conf 0.25 / IoU 0.45）
-- 検出対象は COCO 80 クラス
+- YOLOv8n written in Rust (Candle) is compiled to WASM and runs inference in the browser in a Web Worker
+- Detects objects in webcam video in real time and overlays bounding boxes (`Camera.tsx` / `App.tsx`)
+- Still-image upload mode shows a crop for each detection (`ImageDetector.tsx` / `DetectionCrops.tsx`)
+- Published on a Hugging Face Space (Docker SDK, port 7860)
+- Detection thresholds are fixed on the Rust side (conf 0.25 / IoU 0.45)
+- Detects the 80 COCO classes
 
-## 2. 背景・動機
+## 2. Background and motivation
 
-- 今の切り抜き表示は**静止画モード専用**で、カメラ映像からは切り抜き画像を取れない
-- デモ止まりではなく、**実用的に使えるツール**にしたい
+- The current crop display is **for still-image mode only**; crops cannot be taken from camera video
+- The goal is a **tool that is useful in practice**, not just a demo
 
-## 3. 目的
+## 3. Purpose
 
-画面で指定したオブジェクトをカメラが検出したら、自動でその部分をクロップしてブラウザ上に集める。集めた画像は選別してダウンロードでき、**画像素材やデータ集めに使える**ようにする。
+When the camera detects an object the user specified, crop that part automatically and collect it in the browser. The collected images can be sorted and downloaded, so they are **usable as image assets or for data collection**.
 
-## 4. ターゲットユーザー・利用シーン
+## 4. Target users and use cases
 
-- **ユーザー**: HF Space に一般公開し、不特定多数の人が使う
-- **利用シーン**: 特定の物体の切り抜き画像を集める（学習データ・画像素材として使う）
-- **端末**: PC（Webカメラ）とスマートフォン（背面カメラも使う）の両方
+- **Users**: published on the HF Space and used by the general public
+- **Use case**: collecting crops of particular objects (for training data or image assets)
+- **Devices**: both PCs (webcam) and smartphones (including the rear camera)
 
-## 5. 主要機能のアイデア
+## 5. Main feature ideas
 
-### 必須（今回の範囲）
+### Required (in scope this time)
 
-| # | 機能 | 内容 |
+| # | Feature | Description |
 |---|------|------|
-| F1 | 対象クラスの指定 | COCO 80 クラスから**複数選べる**UI |
-| F2 | 自動クロップ | カメラ検出中、指定クラスが**新しく現れるたびに**自動でクロップする |
-| F3 | 信頼度しきい値の設定 | この値以上の検出だけをクロップ対象にする（UIで変更可能） |
-| F4 | ギャラリー表示 | クロップ画像を画面上に一覧表示する（クラス名・時刻・信頼度付き） |
-| F5 | 削除・選別 | 不要なクロップをギャラリーから削除できる |
-| F6 | 個別ダウンロード | 各クロップ画像を1枚ずつダウンロードできる |
-| F7 | ZIP一括ダウンロード | ギャラリー全体を ZIP でまとめてダウンロードできる（ファイル名にクラス名と時刻を入れる） |
-| F8 | カメラ切り替え | スマホで前面/背面カメラを切り替えられる |
+| F1 | Selecting target classes | A UI for selecting **one or more** of the 80 COCO classes |
+| F2 | Auto-crop | During camera detection, crops automatically **each time an object of a selected class newly appears** |
+| F3 | Confidence threshold setting | Crops only detections at or above this value (adjustable in the UI) |
+| F4 | Gallery display | Lists the crops on screen (with class name, time and confidence) |
+| F5 | Delete / sort out | Unwanted crops can be deleted from the gallery |
+| F6 | Individual download | Each crop can be downloaded on its own |
+| F7 | Bulk ZIP download | The whole gallery can be downloaded as a ZIP (file names include the class name and time) |
+| F8 | Camera switching | Phones can switch between the front and rear cameras |
 
-### 今回は範囲外（将来候補）
+### Out of scope this time (future candidates)
 
-- ブラウザ内での永続保存（IndexedDB 等）。今回のギャラリーは**リロードで消える**前提とする
-- クリップボードへのコピー
-- 最小サイズフィルタ、保存枚数の上限設定（※メモリ対策として内部的な上限は検討する）
-- 一定間隔での取得、手動シャッターなど、別の取得方式
+- Persistent storage in the browser (IndexedDB etc.). For now, the gallery **is lost on reload**
+- Copy to clipboard
+- Minimum size filter and a configurable limit on saved images (an internal limit will be considered to protect memory)
+- Other capture methods, such as fixed intervals or a manual shutter
 
-## 6. 制約・前提
+## 6. Constraints and assumptions
 
-- **運用**: HF Space の無料 CPU 枠で運用する。推論はすべてブラウザ側で行い、サーバー側の処理は静的配信だけにする
-- **プライバシー**: 現在の構成では、カメラ画像やクロップ画像はサーバーへ送信されない（ブラウザ内で完結する）。一般公開するので、この性質は維持する前提とする
-- **期限**: 特になし
-- **技術スタック**: React + TypeScript（Vite）/ Rust（Candle）→ WebAssembly / Web Worker
-- 対象クラスは COCO 80 クラス（YOLOv8n の学習済みモデル）の範囲に限る
+- **Operation**: runs on the free CPU tier of HF Spaces. All inference happens in the browser; the server only serves static files
+- **Privacy**: in the current design, camera images and crops are never sent to a server (everything stays in the browser). Because the app is public, this property must be kept
+- **Deadline**: none
+- **Tech stack**: React + TypeScript (Vite) / Rust (Candle) → WebAssembly / Web Worker
+- Target classes are limited to the 80 COCO classes (the pretrained YOLOv8n model)
 
-## 7. 要件定義で詰めるべき論点
+## 7. Points to settle in the requirements definition
 
-- **「新しく現れた」の判定方法**: フレーム間でオブジェクトを追跡するか（IoU ベースの簡易トラッキング等）、クラス単位で「消えてから再出現」を判定するか。同じクラスが複数同時に映った場合の扱い
-- **クロップの元画像**: 推論用の 640×480 キャンバスから切り出すか、カメラの元解像度から切り出すか（素材用途なので画質が重要）
-- **信頼度しきい値の実装場所**: Rust 側で固定している conf 0.25 を引数化するか、JS 側で絞り込むか
-- **ギャラリーのメモリ上限**: 長時間使うとクロップが増え続けるため、内部的な上限や古いものの扱いを決める
-- **画像形式**: PNG / JPEG のどちらにするか、クロップに余白を付けるか
-- **ZIP 生成**: クライアント側ライブラリ（例: JSZip / fflate）の採用
-- **既存の静止画モードとの関係**: 同じギャラリー/ダウンロード機能を静止画モードでも使えるようにするか
+- **How to decide that an object "newly appeared"**: track objects between frames (for example simple IoU-based tracking), or decide per class that it "disappeared and then reappeared"? How to handle several objects of the same class at once
+- **Source image for crops**: cut from the 640×480 inference canvas or from the camera's full resolution (quality matters because the crops are used as assets)
+- **Where to implement the confidence threshold**: turn the conf 0.25 fixed on the Rust side into a parameter, or filter on the JS side
+- **Gallery memory limit**: crops keep piling up during long use, so decide on an internal limit and what to do with old ones
+- **Image format**: PNG or JPEG, and whether to add a margin around crops
+- **ZIP creation**: adopting a client-side library (for example JSZip / fflate)
+- **Relationship to the existing still-image mode**: whether the same gallery and download features should also work there

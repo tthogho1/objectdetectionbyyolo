@@ -1,568 +1,568 @@
-# 総合テスト仕様書：カメラ環境・性能・障害時の案内・プライバシー（非機能を含む）
+# System test specification: camera environment, performance, guidance on failure and privacy (including non-functional tests)
 
-- 作成日: 2026-12-05
-- テストレベル: 総合（システム）
-- インプット: `docs/specs/requirements-definition.md`（F-09、O-06、5章 非機能要件）／画面の具体は `docs/specs/basic-design.md` 2章、文言は `docs/specs/detailed-design.md` 5-3
-- 要件→ケース対応表、テスト環境方針、テストデータ（動画 V-*）は `auto-crop-collection.md` の 2〜4章を共通で使う。
+- Created: 2026-12-05
+- Test level: system
+- Input: `docs/specs/requirements-definition.md` (F-09, O-06, chapter 5 Non-functional requirements) / screen details are in `docs/specs/basic-design.md` chapter 2 and texts in `docs/specs/detailed-design.md` 5-3
+- The mapping from requirements to cases, the test environment policy and the test data (videos V-*) are shared from chapters 2 to 4 of `auto-crop-collection.md`.
 
-## 1. テスト方針
+## 1. Test policy
 
-- カメラ切り替え、FPS 表示、カメラ・モデル・サーバー障害時の案内、「画像が外に出ない」約束を、利用者が見える結果で確認する。
-- 性能目標（5-2-2）は要件上「目標値」であり、実測は端末依存のため manual で行う。自動では「表示が出る」「待たされすぎない」程度の確認に留める。性能テスト・脆弱性診断（`npm audit` / `cargo audit` の実行を含む）は専用工程に委ね、本書の対象外とする。
-- 画面の文言は英語。画面表記は `「 」` で示す。
-- 合否などの実行結果は本書に書かない。
+- Checks camera switching, the FPS display, guidance when the camera, model or server fails, and the promise that images never leave the device, through results the user can see.
+- The performance targets (5-2-2) are "target values" in the requirements, and measurements depend on the device, so they are done manually. Automated tests only check things like "the display appears" and "the wait is not too long". Performance testing and vulnerability assessment (including running `npm audit` / `cargo audit`) are left to dedicated processes and are out of scope here.
+- Screen text is in English. Text on the screen is shown in quotation marks (`" "`).
+- Execution results such as pass/fail are not written in this document.
 
-## 2. 追加のテストデータ・環境
+## 2. Additional test data and environment
 
-- カメラ1台の偽カメラ（既定）、カメラ2台の偽カメラ（`--use-fake-device-for-media-stream=device-count=2` 相当。Chromium が対応しない場合は ST-ENV-003 を manual に切り替える）。
-- 権限拒否の確認では、権限ダイアログ自動許可の設定を外したブラウザ（権限を拒否する設定）を使う。
-- 実機確認（manual）の対象: スマホ（iOS / Android）、HF Space 上の本番 URL。
+- A fake camera with 1 device (default) and a fake camera with 2 devices (equivalent to `--use-fake-device-for-media-stream=device-count=2`; if Chromium does not support it, switch ST-ENV-003 to manual).
+- To check permission denial, use a browser without the setting that grants the permission dialog automatically (set to deny permission).
+- Real devices to check (manual): phones (iOS / Android), the production URL on the HF Space.
 
-## 3. テストケース一覧
+## 3. Test case list
 
-## ST-ENV-001 スマホで前面・背面カメラを切り替えられる
+## ST-ENV-001 The front and rear cameras can be switched on a phone
 
 - **ID**: ST-ENV-001
-- **観点**: 正常系シナリオ
-- **実行手段**: manual
-- **理由**: 実機のスマホの前面・背面カメラが必要で、自動テスト環境では再現できないため
-- **要件ID**: F-09
+- **Aspect**: Normal scenario
+- **Runner**: manual
+- **Reason**: needs the front and rear cameras of a real phone, which the automated test environment cannot reproduce
+- **Requirement ID**: F-09
 
-### 概要
-スマホで前面と背面を切り替え、映像が切り替わることを確認する。
+### Summary
+Switches between front and rear on a phone and checks that the video changes.
 
-### 前提条件
-- 前面・背面カメラのあるスマホ（iOS Safari と Android Chrome の両方）。HF Space の本番 URL。
+### Preconditions
+- A phone with front and rear cameras (both iOS Safari and Android Chrome). The production URL on the HF Space.
 
-### 手順
-1. 「Live Camera」を開き、カメラの使用を許可する。
-2. 映像が背面カメラ（初期）であることを確認する。
-3. 「カメラ切替」ボタンを押す。
-4. もう一度押す。
+### Steps
+1. Open "Live Camera" and allow camera use.
+2. Check that the video is from the rear camera (initial).
+3. Press the "Switch camera" button.
+4. Press it again.
 
-### 期待結果
-- 手順2で背面カメラの映像が出る。
-- 手順3の後、前面カメラの映像（自分側）に切り替わる。
-- 手順4の後、背面カメラに戻る。切り替え中に画面が固まったりエラー表示が出たりしない。
+### Expected results
+- In step 2, video from the rear camera appears.
+- After step 3, it switches to video from the front camera (facing the user).
+- After step 4, it returns to the rear camera. The screen does not freeze and no error appears while switching.
 
 ---
 
-## ST-ENV-002 カメラが1台しかない端末では切り替えボタンが出ない
+## ST-ENV-002 The switch button does not appear on devices with only one camera
 
 - **ID**: ST-ENV-002
-- **観点**: 権限・状態による振る舞い
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-09
+- **Aspect**: Behavior by permission and state
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-09
 
-### 概要
-切り替えられない環境で、使えないボタンを見せない。
+### Summary
+Does not show an unusable button where switching is impossible.
 
-### 前提条件
-- カメラ1台の偽カメラ。
+### Preconditions
+- Fake camera with 1 device.
 
-### 手順
-1. 「Live Camera」を押し、映像が出るのを待つ。
-2. 操作パネルを見る。
+### Steps
+1. Press "Live Camera" and wait for the video.
+2. Look at the control panel.
 
-### 期待結果
-- 「カメラ切替」ボタンが表示されない。他の操作（開始、クラス選択など）は通常どおり使える。
+### Expected results
+- The "Switch camera" button is not shown. Other operations (start, class selection etc.) work as usual.
 
 ---
 
-## ST-ENV-003 カメラ切替後も自動クロップは続き、同じ物体も新しく切り抜かれる
+## ST-ENV-003 Auto-crop continues after switching cameras, and the same object is cropped as new
 
 - **ID**: ST-ENV-003
-- **観点**: 状態遷移の整合
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-09, F-03
+- **Aspect**: State transition consistency
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-09, F-03
 
-### 概要
-切り替え後も収集中の状態が保たれ、切り替え後に映っている物体は新規として扱われる。
+### Summary
+The collecting state is kept after switching, and objects in view after the switch count as new.
 
-### 前提条件
-- カメラ2台の偽カメラ。動画 V-CUP-STAY。「cup」を選択し、自動クロップを開始してギャラリーに1枚ある。
+### Preconditions
+- Fake camera with 2 devices. Video V-CUP-STAY. "cup" is selected, auto-crop has been started and the gallery has 1 image.
 
-### 手順
-1. 「カメラ切替」ボタンを押す。
-2. 映像が切り替わるまで数秒待つ。
-3. 状態表示とギャラリー件数を確認する。
+### Steps
+1. Press the "Switch camera" button.
+2. Wait a few seconds for the video to switch.
+3. Check the status and the gallery count.
 
-### 期待結果
-- 状態表示は「収集中」のまま。
-- 切り替え後のカメラにもカップが映っていれば、ギャラリー件数が「2 / 200 枚」になる（切り替え後は新規扱い）。
-- エラー表示は出ない。
+### Expected results
+- The status stays "● Collecting".
+- If the camera after the switch also shows the cup, the gallery count becomes "2 / 200" (it counts as new after the switch).
+- No error is shown.
 
 ---
 
-## ST-ENV-004 推論速度（FPS）が画面に表示される
+## ST-ENV-004 The inference speed (FPS) is shown on screen
 
 - **ID**: ST-ENV-004
-- **観点**: 表示の正確さ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: O-06
+- **Aspect**: Display accuracy
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: O-06
 
-### 概要
-状態表示の近くに、現在の検出速度が数値で出て更新される。
+### Summary
+The current detection speed is shown as a number near the status and is updated.
 
-### 前提条件
-- 偽カメラ動画: 任意。Live Camera を開き、モデル準備完了。
+### Preconditions
+- Fake camera video: any. Live Camera is open and the model is ready.
 
-### 手順
-1. 状態表示の横の「FPS」表示を見る。
-2. 数秒待って再度見る。
+### Steps
+1. Look at the "FPS" display next to the status.
+2. Wait a few seconds and look again.
 
-### 期待結果
-- 「N FPS」の形で 0 より大きい数値が表示され、時間が経つと更新される。モデル読み込み中は数値が出ていない、または 0 と表示される。
+### Expected results
+- A number above 0 is shown in the form "N FPS" and is updated over time. While the model is loading, no number is shown, or 0 is shown.
 
 ---
 
-## ST-ENV-005 検出速度の性能目標（PC 5 FPS 以上・スマホ 2 FPS 以上・低下 20% 以内）
+## ST-ENV-005 Detection speed targets (at least 5 FPS on PC, at least 2 FPS on phones, drop within 20%)
 
 - **ID**: ST-ENV-005
-- **観点**: 体感性能
-- **実行手段**: manual
-- **理由**: 性能は実機の端末性能に依存し、実測値を人が読み取って目標値と比較する必要があるため
-- **要件ID**: O-06, 5-2-2
+- **Aspect**: Perceived performance
+- **Runner**: manual
+- **Reason**: performance depends on the real device, and a person has to read the measured values and compare them with the targets
+- **Requirement ID**: O-06, 5-2-2
 
-### 概要
-実機で FPS 表示を読み、目標値を満たすか、自動クロップを入れることによる低下が20%以内かを確認する。
+### Summary
+Reads the FPS display on real devices and checks whether the targets are met and whether the drop caused by auto-crop is within 20%.
 
-### 前提条件
-- 一般的なノート PC（直近数年のもの）と、ミドルレンジのスマホ。HF Space 本番 URL。他のアプリは閉じておく。
+### Preconditions
+- A typical laptop (from the last few years) and a mid-range phone. The HF Space production URL. Close other apps.
 
-### 手順
-1. Live Camera を開き、自動クロップを停止したまま、カメラ映像に物体を映して約30秒間の FPS 表示を読み取る（平均を記録）。
-2. 「cup」などを選んで自動クロップを開始し、同じ条件で約30秒間の FPS 表示を読み取る。
-3. PC とスマホの両方で行う。
+### Steps
+1. Open Live Camera and, with auto-crop stopped, show an object to the camera and read the FPS display for about 30 seconds (record the average).
+2. Select "cup" or similar, start auto-crop and read the FPS display for about 30 seconds under the same conditions.
+3. Do this on both the PC and the phone.
 
-### 期待結果
-- PC で 5 FPS 以上、スマホで 2 FPS 以上である。
-- 手順2の FPS は手順1に比べて低下が20%以内である。
-- 目標に届かない場合は、実測値と端末情報を記録して見直しの材料にする（要件上は目標値のため）。
+### Expected results
+- At least 5 FPS on the PC and at least 2 FPS on the phone.
+- The FPS in step 2 is no more than 20% lower than in step 1.
+- If a target is missed, record the measured values and device information as input for a review (the requirements define them as target values).
 
 ---
 
-## ST-ENV-006 初回表示の間「読み込み中」が表示され、準備完了で操作できる
+## ST-ENV-006 "Loading" is shown during the first view, and the app can be used once ready
 
 - **ID**: ST-ENV-006
-- **観点**: 体感性能
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 5-2-2
+- **Aspect**: Perceived performance
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 5-2-2
 
-### 概要
-モデルの読み込み待ちの間、利用者が状況を分かるようにしておく。
+### Summary
+Keeps the user informed while waiting for the model to load.
 
-### 前提条件
-- 本番ビルドを開く。モデルの読み込みに数秒かかるよう、ネットワーク速度を絞る。
+### Preconditions
+- Open the production build. Throttle the network so that the model takes a few seconds to load.
 
-### 手順
-1. アプリを開き、「Live Camera」を押す。
-2. 準備ができるまで画面を見る。
+### Steps
+1. Open the app and press "Live Camera".
+2. Watch the screen until it is ready.
 
-### 期待結果
-- 読み込み中は「Loading model…」が表示される。
-- 準備ができると表示が消え、状態が「停止中」になり、操作できる。
+### Expected results
+- "Loading model…" is shown while loading.
+- When ready, the message disappears, the status becomes "Stopped" and the app can be used.
 
 ---
 
-## ST-ENV-007 初回表示 10 秒以内、クロップ表示 0.5 秒以内の目標
+## ST-ENV-007 Targets: first view within 10 seconds, crop display within 0.5 seconds
 
 - **ID**: ST-ENV-007
-- **観点**: 体感性能
-- **実行手段**: manual
-- **理由**: 一般的な回線・実機での体感時間の実測（ストップウォッチ計測）が必要なため
-- **要件ID**: 5-2-2
+- **Aspect**: Perceived performance
+- **Runner**: manual
+- **Reason**: needs real measurements (with a stopwatch) of perceived time on a typical connection and real device
+- **Requirement ID**: 5-2-2
 
-### 概要
-実環境（HF Space・一般的な回線）での待ち時間を実測する。
+### Summary
+Measures waiting times in the real environment (HF Space, typical connection).
 
-### 前提条件
-- HF Space 本番 URL（ブラウザのキャッシュを消した状態）。PC の一般的な回線。
+### Preconditions
+- The HF Space production URL (with the browser cache cleared). A typical PC connection.
 
-### 手順
-1. ページを開いた時点からストップウォッチを開始し、「Live Camera」を押す。
-2. 「Loading model…」が消えて操作可能になるまでの時間を記録する。
-3. 自動クロップを開始し、物体を映した瞬間から、ギャラリーにサムネイルが出るまでの時間を画面録画のコマ送りで測る。
+### Steps
+1. Start a stopwatch when the page is opened, and press "Live Camera".
+2. Record the time until "Loading model…" disappears and the app can be used.
+3. Start auto-crop and, by stepping through a screen recording frame by frame, measure the time from the moment an object is shown until its thumbnail appears in the gallery.
 
-### 期待結果
-- 手順2が 10 秒以内（初回読み込みを含む）。
-- 手順3が 0.5 秒以内。
-- 超過した場合は実測値を記録する。
+### Expected results
+- Step 2 is within 10 seconds (including the first load).
+- Step 3 is within 0.5 seconds.
+- If exceeded, record the measured values.
 
 ---
 
-## ST-ENV-008 200 枚の ZIP 作成が 10 秒以内に始まる
+## ST-ENV-008 Creating a ZIP of 200 images starts saving within 10 seconds
 
 - **ID**: ST-ENV-008
-- **観点**: 体感性能
-- **実行手段**: manual
-- **理由**: 実機での所要時間の実測が必要で、保存ダイアログの表示はブラウザ依存のため
-- **要件ID**: F-08, 5-2-2
+- **Aspect**: Perceived performance
+- **Runner**: manual
+- **Reason**: needs the time measured on a real device, and the save dialog depends on the browser
+- **Requirement ID**: F-08, 5-2-2
 
-### 概要
-ギャラリーが上限（200枚）のとき、ZIP の保存が10秒以内に始まるか。
+### Summary
+Whether saving the ZIP starts within 10 seconds when the gallery is at the limit (200 images).
 
-### 前提条件
-- ギャラリー200枚（ST-GAL-017 と同じ方法で作る）。PC の一般的なブラウザ。
+### Preconditions
+- 200 images in the gallery (made in the same way as ST-GAL-017). A typical PC browser.
 
-### 手順
-1. 「ZIP で一括ダウンロード」を押した時点からストップウォッチを開始する。
-2. 保存ダイアログまたはダウンロード開始の表示が出るまでの時間を記録する。
+### Steps
+1. Start a stopwatch when "Download all (ZIP)" is pressed.
+2. Record the time until the save dialog or the start of the download is shown.
 
-### 期待結果
-- 10 秒以内に保存が始まる。それまでの間、ボタンは「Creating ZIP…」の表示。
+### Expected results
+- Saving starts within 10 seconds. Until then the button shows "Creating ZIP…".
 
 ---
 
-## ST-ENV-009 カメラの使用を拒否したとき、理由と代わりの手段が案内される
+## ST-ENV-009 When camera use is denied, the reason and an alternative are shown
 
 - **ID**: ST-ENV-009
-- **観点**: 失敗時の回復導線
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 5-1-2, 5-3-1
+- **Aspect**: Recovery path on failure
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 5-1-2, 5-3-1
 
-### 概要
-カメラ権限を拒否しても行き止まりにならず、画像アップロードへ誘導される。
+### Summary
+Denying camera permission is not a dead end; the user is guided to image upload.
 
-### 前提条件
-- カメラ権限を拒否する設定のブラウザ。
+### Preconditions
+- A browser set to deny camera permission.
 
-### 手順
-1. 「Live Camera」を押す。
-2. カメラ使用の確認で「ブロック」を選ぶ（または自動で拒否される）。
-3. 画面のエラー表示とリンクを確認する。
-4. 「Use Upload Image」を押す。
+### Steps
+1. Press "Live Camera".
+2. Choose "Block" when asked about camera use (or it is denied automatically).
+3. Check the error message and the link on screen.
+4. Press "Use Upload Image".
 
-### 期待結果
-- 「Camera access was denied. Allow camera access in your browser settings, or try Upload Image.」が表示される。
-- 手順4の後、画像アップロード画面に切り替わり、画像の検出が使える。
-- 自動クロップの開始ボタンは押せない、または使えない。
+### Expected results
+- "Camera access was denied. Allow camera access in your browser settings, or try Upload Image." is shown.
+- After step 4, the image upload screen appears and image detection can be used.
+- The auto-crop start button cannot be pressed or used.
 
 ---
 
-## ST-ENV-010 カメラが見つからないとき、理由と代わりの手段が案内される
+## ST-ENV-010 When no camera is found, the reason and an alternative are shown
 
 - **ID**: ST-ENV-010
-- **観点**: 失敗時の回復導線
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 5-1-2
+- **Aspect**: Recovery path on failure
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 5-1-2
 
-### 概要
-カメラの付いていない端末で、理由と代わりの手段が分かる。
+### Summary
+On a device without a camera, the reason and an alternative are clear.
 
-### 前提条件
-- 偽カメラなし（カメラデバイスが存在しない）で起動したブラウザ。
+### Preconditions
+- A browser started without a fake camera (no camera device exists).
 
-### 手順
-1. 「Live Camera」を押す。
-2. エラー表示を確認し、「Use Upload Image」を押す。
+### Steps
+1. Press "Live Camera".
+2. Check the error message and press "Use Upload Image".
 
-### 期待結果
-- 「No camera found. Try Upload Image instead.」が表示される。
-- 「Use Upload Image」で画像アップロード画面に移れる。
-- 補足: 他のアプリがカメラを使用中の場合（「Could not start the camera. It may be in use by another app.」）は、実機で ST-ENV-001 の機会に確認する。
+### Expected results
+- "No camera found. Try Upload Image instead." is shown.
+- "Use Upload Image" leads to the image upload screen.
+- Note: the case where another app is using the camera ("Could not start the camera. It may be in use by another app.") is checked on a real device together with ST-ENV-001.
 
 ---
 
-## ST-ENV-011 カメラの許可は Live Camera を選んだときに初めて求められる
+## ST-ENV-011 Camera permission is first requested when Live Camera is selected
 
 - **ID**: ST-ENV-011
-- **観点**: 権限・状態による振る舞い
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 5-3-1
+- **Aspect**: Behavior by permission and state
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 5-3-1
 
-### 概要
-アプリを開いただけではカメラの許可を求められない。
+### Summary
+Just opening the app does not ask for camera permission.
 
-### 前提条件
-- 偽カメラあり。カメラ使用の要求を記録できる状態。
+### Preconditions
+- With a fake camera. Requests for camera use can be recorded.
 
-### 手順
-1. アプリを開き、画像アップロード画面のまま数秒待つ。
-2. 「Live Camera」を押す。
+### Steps
+1. Open the app and wait a few seconds on the image upload screen.
+2. Press "Live Camera".
 
-### 期待結果
-- 手順1の間、カメラの許可確認やカメラの使用中表示は出ない。
-- 手順2の後で初めてカメラの使用が始まる。
+### Expected results
+- During step 1, there is no camera permission prompt and no camera-in-use indicator.
+- Camera use starts for the first time after step 2.
 
 ---
 
-## ST-ENV-012 モデルの読み込みに失敗したとき、案内が表示される
+## ST-ENV-012 A message is shown when the model fails to load
 
 - **ID**: ST-ENV-012
-- **観点**: 失敗時の回復導線
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 5-1-2
+- **Aspect**: Recovery path on failure
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 5-1-2
 
-### 概要
-モデルが取得できないとき、利用者が再読み込みという次の行動を取れる。
+### Summary
+When the model cannot be fetched, the user can take the next step, reloading.
 
-### 前提条件
-- モデルファイルの取得を失敗させる（通信を遮断する）。
+### Preconditions
+- Make fetching the model file fail (block the request).
 
-### 手順
-1. 「Live Camera」を押す。
-2. しばらく待つ。
+### Steps
+1. Press "Live Camera".
+2. Wait a while.
 
-### 期待結果
-- 「Failed to load the model. Please reload the page.」が表示され、自動クロップの開始ボタンは押せない。
+### Expected results
+- "Failed to load the model. Please reload the page." is shown and the auto-crop start button cannot be pressed.
 
 ---
 
-## ST-ENV-013 ページを読み込んだ後はサーバーが止まっても使い続けられる
+## ST-ENV-013 After the page has loaded, the app keeps working even if the server stops
 
 - **ID**: ST-ENV-013
-- **観点**: 失敗時の回復導線
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 5-1-2
+- **Aspect**: Recovery path on failure
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 5-1-2
 
-### 概要
-読み込み後にネットワークが切れても、検出・切り抜き・ダウンロードが続けられる。
+### Summary
+Detection, cropping and downloads continue even if the network is lost after loading.
 
-### 前提条件
-- 偽カメラ動画 V-CUP-CYCLE。Live Camera を開き、「cup」を選んで自動クロップを開始し、1枚以上たまっている。
+### Preconditions
+- Fake camera video V-CUP-CYCLE. Live Camera is open, "cup" is selected, auto-crop has been started and at least 1 image has been collected.
 
-### 手順
-1. ブラウザをオフラインにする（サーバーが止まった状態を再現）。
-2. カップが現れるサイクルを2回分待つ。
-3. 画像の個別ダウンロードと ZIP の一括ダウンロードを行う。
+### Steps
+1. Take the browser offline (reproducing a stopped server).
+2. Wait for two cycles of the cup appearing.
+3. Download an image individually and all images as a ZIP.
 
-### 期待結果
-- 検出とボックス表示、切り抜きが続き、ギャラリーが増える。
-- 個別ダウンロードと ZIP のダウンロードが成功する。
+### Expected results
+- Detection, boxes and cropping continue, and the gallery grows.
+- The individual download and the ZIP download succeed.
 
 ---
 
-## ST-ENV-014 利用中に外部へ通信しない（自動確認）
+## ST-ENV-014 No external communication during use (automated check)
 
 - **ID**: ST-ENV-014
-- **観点**: 要件網羅
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 5-3-2
+- **Aspect**: Requirement coverage
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 5-3-2
 
-### 概要
-カメラ映像・切り抜き画像・ZIP が外部に送信されず、同じ配信元以外とは通信しない。
+### Summary
+Camera video, crops and ZIPs are not sent outside, and the app communicates only with its own origin.
 
-### 前提条件
-- ブラウザの通信を全件記録する。偽カメラ動画 V-CUP-CYCLE。
+### Preconditions
+- Record all browser traffic. Fake camera video V-CUP-CYCLE.
 
-### 手順
-1. 通信の記録を開始してからアプリを開く。
-2. Live Camera で自動クロップを行い、数枚集める。
-3. 個別ダウンロードと ZIP の一括ダウンロードを行う。
-4. 記録された通信を確認する。
+### Steps
+1. Start recording traffic, then open the app.
+2. Run auto-crop in Live Camera and collect a few images.
+3. Download an image individually and all images as a ZIP.
+4. Check the recorded traffic.
 
-### 期待結果
-- 通信先はすべて、アプリを配信している同じ配信元だけ。
-- 外部の配信網（CDN）、アクセス解析、広告などへの通信は1件もない。
-- 画像データを送る通信（データの送信を伴うリクエスト）は1件もない。
+### Expected results
+- All requests go only to the origin that serves the app.
+- There is not a single request to an external delivery network (CDN), analytics, advertising or similar.
+- There is not a single request that sends image data (a request with a data upload).
 
 ---
 
-## ST-ENV-015 実環境のネットワーク監視で画像が送信されていないことを確認する
+## ST-ENV-015 Confirm through network monitoring in the real environment that no images are sent
 
 - **ID**: ST-ENV-015
-- **観点**: 要件網羅
-- **実行手段**: manual
-- **理由**: HF Space 本番・実機での通信の確認は、開発者ツールやネットワーク監視ツールを人が読んで判断するため
-- **要件ID**: 5-3-2
+- **Aspect**: Requirement coverage
+- **Runner**: manual
+- **Reason**: checking traffic on the production HF Space and real devices requires a person to read developer tools or network monitoring tools and judge
+- **Requirement ID**: 5-3-2
 
-### 概要
-本番環境で、通信内容から画像が外に出ていないことを人の目で確認する。
+### Summary
+Checks by eye in production, from the traffic, that images do not leave the device.
 
-### 前提条件
-- HF Space 本番 URL。ブラウザの開発者ツールのネットワーク欄（または同等の監視ツール）。
+### Preconditions
+- The HF Space production URL. The network panel of the browser's developer tools (or an equivalent monitoring tool).
 
-### 手順
-1. ネットワーク欄を開き、記録をクリアする。
-2. Live Camera を開いてモデル読み込みが完了するのを待ち、記録を一度クリアする。
-3. 自動クロップで数枚集め、個別ダウンロードと ZIP のダウンロードを行う。
-4. その間に増えた通信を確認する。
+### Steps
+1. Open the network panel and clear the log.
+2. Open Live Camera, wait for the model to finish loading, and clear the log once.
+3. Collect a few images with auto-crop, then do an individual download and a ZIP download.
+4. Check the requests added during that time.
 
-### 期待結果
-- 手順3の間、新しい通信は発生しない（または、画像を含まない通信のみ）。
-- 外部サービスへの通信はない。
+### Expected results
+- During step 3, there are no new requests (or only requests that contain no images).
+- There are no requests to external services.
 
 ---
 
-## ST-ENV-016 「画像は端末内で処理され、送信されません」の表示がすべての画面にある
+## ST-ENV-016 Every screen shows that images are processed on the device and never uploaded
 
 - **ID**: ST-ENV-016
-- **観点**: 表示の正確さ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 5-3-2
+- **Aspect**: Display accuracy
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 5-3-2
 
-### 概要
-利用者が安心できるよう、プライバシーの表示が両モードの画面上部に出る。
+### Summary
+The privacy notice appears at the top of the screen in both modes to reassure users.
 
-### 前提条件
-- アプリを開いた直後。
+### Preconditions
+- The app has just been opened.
 
-### 手順
-1. 画像アップロード画面のヘッダーを見る。
-2. 「Live Camera」に切り替え、ヘッダーを見る。
+### Steps
+1. Look at the header of the image upload screen.
+2. Switch to "Live Camera" and look at the header.
 
-### 期待結果
-- どちらの画面にも「🔒 All images are processed on your device and never uploaded.」が表示される。
+### Expected results
+- Both screens show "🔒 All images are processed on your device and never uploaded."
 
 ---
 
-## ST-ENV-017 集めた画像がブラウザのストレージに保存されない
+## ST-ENV-017 Collected images are not saved in browser storage
 
 - **ID**: ST-ENV-017
-- **観点**: 要件網羅
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 5-3-2, 4-4
+- **Aspect**: Requirement coverage
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 5-3-2, 4-4
 
-### 概要
-ギャラリーはメモリだけに存在し、ブラウザの保存領域には残らない。
+### Summary
+The gallery exists only in memory and leaves nothing in browser storage.
 
-### 前提条件
-- 偽カメラ動画 V-CUP-CYCLE。ブラウザの保存領域（ローカル保存、セッション保存、IndexedDB、Cookie）は空の状態から始める。
+### Preconditions
+- Fake camera video V-CUP-CYCLE. Start with empty browser storage (local storage, session storage, IndexedDB, cookies).
 
-### 手順
-1. 自動クロップで数枚集める。
-2. ブラウザの保存領域の内容を確認する。
+### Steps
+1. Collect a few images with auto-crop.
+2. Check the contents of browser storage.
 
-### 期待結果
-- ローカル保存・セッション保存・IndexedDB・Cookie のいずれにも、画像やその情報が保存されていない。
+### Expected results
+- No images or image information are stored in local storage, session storage, IndexedDB or cookies.
 
 ---
 
-## ST-ENV-018 本番ビルドの配信設定（COOP/COEP）が有効である
+## ST-ENV-018 The production build's serving settings (COOP/COEP) are active
 
 - **ID**: ST-ENV-018
-- **観点**: 要件網羅
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 5-3-3
+- **Aspect**: Requirement coverage
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 5-3-3
 
-### 概要
-既存の安全な配信設定が維持され、アプリが分離された状態で動く。
+### Summary
+The existing secure serving settings are kept and the app runs in an isolated state.
 
-### 前提条件
-- 本番ビルドの `npm run preview`。
+### Preconditions
+- `npm run preview` of the production build.
 
-### 手順
-1. アプリを開き、ページの配信時の設定（応答ヘッダー）を確認する。
-2. Live Camera で検出が動くことを確認する。
+### Steps
+1. Open the app and check the settings the page is served with (response headers).
+2. Check that detection works in Live Camera.
 
-### 期待結果
-- ページの応答に COOP（`same-origin`）と COEP（`require-corp`）の設定が付いている。
-- 検出と切り抜きが通常どおり動く。
-- 補足: Docker（HF Space 本番）での同一設定は ST-ENV-019 の機会に開発者ツールで確認する。
+### Expected results
+- The page response has the COOP (`same-origin`) and COEP (`require-corp`) settings.
+- Detection and cropping work as usual.
+- Note: the same settings in Docker (HF Space production) are checked with developer tools together with ST-ENV-019.
 
 ---
 
-## ST-ENV-019 HF Space 上（iframe 内）でカメラが使え、COOP/COEP 設定も維持されている
+## ST-ENV-019 On the HF Space (inside the iframe), the camera works and the COOP/COEP settings are kept
 
 - **ID**: ST-ENV-019
-- **観点**: 代替フロー
-- **実行手段**: manual
-- **理由**: HF Space の iframe 埋め込み環境でのカメラ権限は本番環境でしか再現できないため
-- **要件ID**: 5-3-1, 5-3-3
+- **Aspect**: Alternative flow
+- **Runner**: manual
+- **Reason**: camera permission in the HF Space iframe can only be reproduced in production
+- **Requirement ID**: 5-3-1, 5-3-3
 
-### 概要
-HF Space の画面（iframe 内に埋め込まれる）と、直接 URL で開いたときの両方でカメラが使える。
+### Summary
+The camera works both on the HF Space page (embedded in an iframe) and at the direct URL.
 
-### 前提条件
-- HF Space の公開ページと、そのアプリの直接 URL（`*.hf.space`）。PC のウェブカメラ。
+### Preconditions
+- The public HF Space page and the app's direct URL (`*.hf.space`). A PC webcam.
 
-### 手順
-1. HF の Space ページ（iframe 内）で「Live Camera」を押し、カメラの許可を確認する。
-2. 許可して自動クロップを実行し、数枚集める。
-3. 直接 URL でも同様に行う。
-4. 直接 URL のページの応答ヘッダーに COOP / COEP の設定があることを開発者ツールで確認する。
+### Steps
+1. Press "Live Camera" on the HF Space page (inside the iframe) and check the camera permission prompt.
+2. Allow it, run auto-crop and collect a few images.
+3. Do the same at the direct URL.
+4. With developer tools, check that the response headers of the page at the direct URL have the COOP / COEP settings.
 
-### 期待結果
-- iframe 内でも直接 URL でも、カメラの許可を求められ、許可後に映像と検出が動き、画像が集まる。
-- iframe 内で許可できない場合は、エラー表示（理由と Upload Image への誘導）が出る。
-- 手順4で COOP / COEP の設定が付いている。
+### Expected results
+- Both in the iframe and at the direct URL, camera permission is requested, video and detection work after it is granted, and images are collected.
+- If it cannot be allowed in the iframe, an error (the reason and guidance to Upload Image) is shown.
+- In step 4, the COOP / COEP settings are present.
 
 ---
 
-## ST-ENV-020 iOS Safari で画像と ZIP がダウンロードできる
+## ST-ENV-020 Images and ZIPs can be downloaded in iOS Safari
 
 - **ID**: ST-ENV-020
-- **観点**: 代替フロー
-- **実行手段**: manual
-- **理由**: iOS Safari のダウンロード挙動（保存先・ファイル App の扱い）は実機でしか確認できないため
-- **要件ID**: F-07, F-08
+- **Aspect**: Alternative flow
+- **Runner**: manual
+- **Reason**: download behavior in iOS Safari (save location, handling in the Files app) can only be checked on a real device
+- **Requirement ID**: F-07, F-08
 
-### 概要
-iPhone の Safari で個別ダウンロード・ZIP が利用者の手元に残せる。
+### Summary
+Individual downloads and ZIPs can be kept by the user in Safari on an iPhone.
 
-### 前提条件
-- iPhone（iOS Safari）。HF Space 本番 URL。ギャラリーに数枚ある状態。
+### Preconditions
+- iPhone (iOS Safari). The HF Space production URL. The gallery has a few images.
 
-### 手順
-1. 1枚のダウンロードボタンを押す。
-2. 保存の確認や保存先の表示に従い、ファイルを「ファイル」App で確認する。
-3. 「ZIP で一括ダウンロード」を押し、同様に確認する。
+### Steps
+1. Press the download button of one image.
+2. Follow the save prompt or save location and check the file in the Files app.
+3. Press "Download all (ZIP)" and check in the same way.
 
-### 期待結果
-- 画像と ZIP が保存でき、ファイル名が規則（`cup_...jpg`、`crops_....zip`）どおり、画像として開け、ZIP が展開できる。
-- 保存できない挙動が見つかった場合は、その内容と回避手順（例: 長押しで保存）を記録する。
+### Expected results
+- The image and the ZIP can be saved, the file names follow the rule (`cup_...jpg`, `crops_....zip`), the image opens and the ZIP can be unpacked.
+- If saving fails in some way, record the behavior and a workaround (for example, press and hold to save).
 
 ---
 
-## ST-ENV-021 自動クロップ中も画面の操作が止まらない
+## ST-ENV-021 The UI does not freeze during auto-crop
 
 - **ID**: ST-ENV-021
-- **観点**: 体感性能
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 5-2-3
+- **Aspect**: Perceived performance
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 5-2-3
 
-### 概要
-検出と切り抜きの最中でも、ボタンやスライダーの操作に画面が即座に反応する。
+### Summary
+The screen responds immediately to buttons and the slider even during detection and cropping.
 
-### 前提条件
-- 偽カメラ動画 V-FIVE-CUPS-CYCLE。「cup」を選択し、自動クロップを開始済み。
+### Preconditions
+- Fake camera video V-FIVE-CUPS-CYCLE. "cup" is selected and auto-crop has been started.
 
-### 手順
-1. 収集中に、しきい値スライダーを動かす。
-2. 対象クラスのチェックを入れ替える。
-3. 画像の削除ボタンを押す。
+### Steps
+1. While collecting, move the threshold slider.
+2. Change which target classes are checked.
+3. Press the delete button of an image.
 
-### 期待結果
-- いずれの操作も、押してから約1秒以内に画面へ反映される（画面が固まらない）。
+### Expected results
+- Each operation is reflected on screen within about 1 second (the screen does not freeze).
 
 ---
 
-## ST-ENV-022 スマホの縦画面で操作しやすい並びになる
+## ST-ENV-022 The layout is easy to use on a phone in portrait
 
 - **ID**: ST-ENV-022
-- **観点**: アクセシビリティ・操作性
-- **実行手段**: manual
-- **理由**: 実機の縦画面での見た目・押しやすさは、人の目と指で判断する必要があるため
-- **要件ID**: 3-3（利用シーン）, F-01, F-05
+- **Aspect**: Accessibility / usability
+- **Runner**: manual
+- **Reason**: appearance and ease of tapping in portrait on a real device have to be judged with human eyes and fingers
+- **Requirement ID**: 3-3 (usage scenes), F-01, F-05
 
-### 概要
-スマホ縦画面で、カメラ映像 → 操作パネル → ギャラリーの順に並び、使いやすい。
+### Summary
+On a phone in portrait, the order is camera video → control panel → gallery, and it is easy to use.
 
-### 前提条件
-- スマホ（幅 900px 未満）。HF Space 本番 URL。
+### Preconditions
+- A phone (less than 900px wide). The HF Space production URL.
 
-### 手順
-1. 縦向きで「Live Camera」を開く。
-2. 画面を下へスクロールして、並び順を確認する。
-3. 対象クラスの一覧（折りたたみ式）を開閉し、「cup」を選ぶ。
-4. 自動クロップを開始し、ギャラリーの画像を確認・削除する。
+### Steps
+1. Open "Live Camera" in portrait.
+2. Scroll down and check the order.
+3. Open and close the target class list (collapsible) and select "cup".
+4. Start auto-crop, then check and delete images in the gallery.
 
-### 期待結果
-- 上から順に「カメラ映像」「操作パネル」「ギャラリー」が並ぶ。
-- クラス一覧は折りたたまれており、開閉して選択できる。
-- ボタンやチェックが指で押しやすく、画面が横にはみ出さない。
+### Expected results
+- From top to bottom: "camera video", "control panel", "gallery".
+- The class list is collapsed and can be opened and closed to make a selection.
+- Buttons and checkboxes are easy to tap and the screen does not overflow sideways.

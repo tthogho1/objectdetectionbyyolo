@@ -1,520 +1,520 @@
-# 単体テスト仕様書: detection（`web/src/lib/detection.ts`）
+# Unit test specification: detection (`web/src/lib/detection.ts`)
 
-- 対象: `clampBbox` / `iou` / `filterTargets` / `toPixelRect` / `inferenceSize`
-- インプット: `docs/specs/detailed-design.md` 2-4「lib/detection.ts」、5-1（`INFERENCE_LONG_SIDE` = 640）
-- 実行手段: vitest（jsdom）
+- Target: `clampBbox` / `iou` / `filterTargets` / `toPixelRect` / `inferenceSize`
+- Input: `docs/specs/detailed-design.md` 2-4 "lib/detection.ts", 5-1 (`INFERENCE_LONG_SIDE` = 640)
+- Runner: vitest (jsdom)
 
-## 1. テスト方針
+## 1. Test policy
 
-- 副作用のない純粋関数。モック・スタブは不要。入力と戻り値の比較だけで検証する（`it.each` によるテーブル駆動）。
-- 座標は 0-1 正規化の `Bbox = [x1, y1, x2, y2]`。浮動小数の誤差を避けるため、期待値は 2 進で正確に表せる値（0.25, 0.5, 0.75 など）を優先して使う。誤差が出うる比較は `toBeCloseTo` を使う。
-- テスト名に ID（例: `UT-DET-001`）を含める。
-- 対象外: `crop.ts` の画素レベル確認（jsdom で `ImageBitmap` / `OffscreenCanvas` が動かないため Playwright 側）。
+- Pure functions with no side effects. No mocks or stubs needed. Verified only by comparing inputs and return values (table-driven with `it.each`).
+- Coordinates are `Bbox = [x1, y1, x2, y2]` normalized to 0-1. To avoid floating-point error, expected values are preferably ones that binary can represent exactly (0.25, 0.5, 0.75 etc.). Comparisons that may have error use `toBeCloseTo`.
+- Test names include the ID (for example `UT-DET-001`).
+- Out of scope: pixel-level checks of `crop.ts` (done in Playwright because `ImageBitmap` / `OffscreenCanvas` do not work in jsdom).
 
-## 2. テストデータ方針
+## 2. Test data policy
 
-- すべてテスト内で生成するリテラル。画像・個人情報・外部ファイルは使わない。
-- `Detection` は `{ bbox, label, confidence }` のファクトリ関数 `det(label, confidence, bbox?)` で作る。
-- 各ケースは独立（共有可変状態なし）。冪等。
+- All data is literals created in the tests. No images, personal information or external files are used.
+- `Detection` is created with the factory function `det(label, confidence, bbox?)`, which returns `{ bbox, label, confidence }`.
+- Each case is independent (no shared mutable state). Idempotent.
 
-## 3. テストケース一覧
+## 3. Test case list
 
-| ID | 対象 | 観点 | 概要 |
+| ID | Target | Aspect | Summary |
 | --- | --- | --- | --- |
-| UT-DET-001 | clampBbox | 正常値 | 範囲内の値はそのまま |
-| UT-DET-002 | clampBbox | 境界値 | 0 と 1 ちょうどはそのまま |
-| UT-DET-003 | clampBbox | 異常値 | 範囲外を 0〜1 に丸める |
-| UT-DET-004 | clampBbox | 条件分岐 | x1>x2 / y1>y2 を入れ替える |
-| UT-DET-005 | clampBbox | 異常値 | NaN / Infinity は 0 扱い |
-| UT-DET-006 | clampBbox | 出力の正確性 | 入力配列を変更しない |
-| UT-DET-007 | iou | 正常値 | 同一ボックスは 1 |
-| UT-DET-008 | iou | 正常値 | 重なりなしは 0 |
-| UT-DET-009 | iou | 境界値 | 辺だけ接する場合は 0 |
-| UT-DET-010 | iou | 正常値 | 部分的な重なり（1/3） |
-| UT-DET-011 | iou | 正常値 | 包含関係（0.25） |
-| UT-DET-012 | iou | 境界値 | 和集合が 0（面積 0 の同一ボックス）なら 0 |
-| UT-DET-013 | iou | 出力の正確性 | 引数の順序を入れ替えても同じ |
-| UT-DET-014 | filterTargets | 境界値 | confidence がしきい値ちょうどは残す |
-| UT-DET-015 | filterTargets | 境界値 | しきい値をわずかに下回ると除外 |
-| UT-DET-016 | filterTargets | 条件分岐 | 対象外ラベルは除外 |
-| UT-DET-017 | filterTargets | 出力の正確性 | 順序を保つ |
-| UT-DET-018 | filterTargets | 繰り返し処理 | 空入力・空 targets は空配列 |
-| UT-DET-019 | filterTargets | 出力の正確性 | 入力配列を変更しない |
-| UT-DET-020 | toPixelRect | 正常値 | 整数ピクセルに乗る座標 |
-| UT-DET-021 | toPixelRect | 境界値 | 小数座標は floor / ceil で外側に広げる |
-| UT-DET-022 | toPixelRect | 境界値 | 幅・高さ 0 のボックスは最小 1px |
-| UT-DET-023 | toPixelRect | 境界値 | 右下端（1,1）で画像外にはみ出さない |
-| UT-DET-024 | toPixelRect | 異常値 | 範囲外の座標は画像全体に収まる |
-| UT-DET-025 | toPixelRect | 条件分岐 | 反転した座標を正規化する |
-| UT-DET-026 | toPixelRect | 組み合わせ | 縦横が異なる画像サイズ |
-| UT-DET-027 | toPixelRect | 境界値 | 1x1 画像 |
-| UT-DET-028 | inferenceSize | 正常値 | 横長（1280x720 → 640x360） |
-| UT-DET-029 | inferenceSize | 正常値 | 縦長（720x1280 → 360x640） |
-| UT-DET-030 | inferenceSize | 境界値 | 長辺が既に 640 |
-| UT-DET-031 | inferenceSize | 境界値 | 短辺の四捨五入 |
-| UT-DET-032 | inferenceSize | 境界値 | 短辺が極小でも最小 1 |
-| UT-DET-033 | inferenceSize | 異常値 | w または h が 0 / NaN / 負なら 640x480 |
-| UT-DET-034 | inferenceSize | 境界値 | 小さい映像は 640 に拡大 |
+| UT-DET-001 | clampBbox | Normal value | Values in range are unchanged |
+| UT-DET-002 | clampBbox | Boundary value | Exactly 0 and 1 are unchanged |
+| UT-DET-003 | clampBbox | Abnormal value | Out-of-range values are clamped to 0 to 1 |
+| UT-DET-004 | clampBbox | Conditional branch | Swaps x1>x2 / y1>y2 |
+| UT-DET-005 | clampBbox | Abnormal value | NaN / Infinity are treated as 0 |
+| UT-DET-006 | clampBbox | Output correctness | Does not modify the input array |
+| UT-DET-007 | iou | Normal value | Identical boxes give 1 |
+| UT-DET-008 | iou | Normal value | No overlap gives 0 |
+| UT-DET-009 | iou | Boundary value | Touching only at an edge gives 0 |
+| UT-DET-010 | iou | Normal value | Partial overlap (1/3) |
+| UT-DET-011 | iou | Normal value | Containment (0.25) |
+| UT-DET-012 | iou | Boundary value | A union of 0 (identical boxes with area 0) gives 0 |
+| UT-DET-013 | iou | Output correctness | Swapping the arguments gives the same result |
+| UT-DET-014 | filterTargets | Boundary value | Confidence exactly at the threshold is kept |
+| UT-DET-015 | filterTargets | Boundary value | Slightly below the threshold is excluded |
+| UT-DET-016 | filterTargets | Conditional branch | Non-target labels are excluded |
+| UT-DET-017 | filterTargets | Output correctness | Keeps the order |
+| UT-DET-018 | filterTargets | Iteration | Empty input or empty targets give an empty array |
+| UT-DET-019 | filterTargets | Output correctness | Does not modify the input array |
+| UT-DET-020 | toPixelRect | Normal value | Coordinates that fall on whole pixels |
+| UT-DET-021 | toPixelRect | Boundary value | Fractional coordinates are expanded outward with floor / ceil |
+| UT-DET-022 | toPixelRect | Boundary value | A box with width or height 0 becomes at least 1px |
+| UT-DET-023 | toPixelRect | Boundary value | Does not go outside the image at the bottom right (1,1) |
+| UT-DET-024 | toPixelRect | Abnormal value | Out-of-range coordinates fit within the whole image |
+| UT-DET-025 | toPixelRect | Conditional branch | Normalizes reversed coordinates |
+| UT-DET-026 | toPixelRect | Combination | Image sizes with different width and height |
+| UT-DET-027 | toPixelRect | Boundary value | 1x1 image |
+| UT-DET-028 | inferenceSize | Normal value | Landscape (1280x720 → 640x360) |
+| UT-DET-029 | inferenceSize | Normal value | Portrait (720x1280 → 360x640) |
+| UT-DET-030 | inferenceSize | Boundary value | Long side already 640 |
+| UT-DET-031 | inferenceSize | Boundary value | Rounding of the short side |
+| UT-DET-032 | inferenceSize | Boundary value | At least 1 even when the short side is tiny |
+| UT-DET-033 | inferenceSize | Abnormal value | 640x480 when w or h is 0 / NaN / negative |
+| UT-DET-034 | inferenceSize | Boundary value | Small video is enlarged to 640 |
 
-## UT-DET-001 範囲内の値はそのまま返す
+## UT-DET-001 Values in range are returned unchanged
 
 - **ID**: UT-DET-001
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
+### Input
 `[0.1, 0.2, 0.5, 0.9]`
 
-### 期待結果
-`[0.1, 0.2, 0.5, 0.9]`（`toEqual`）。
+### Expected results
+`[0.1, 0.2, 0.5, 0.9]` (`toEqual`).
 
-## UT-DET-002 0 と 1 ちょうどはそのまま返す
+## UT-DET-002 Exactly 0 and 1 are returned unchanged
 
 - **ID**: UT-DET-002
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
+### Input
 `[0, 0, 1, 1]`
 
-### 期待結果
+### Expected results
 `[0, 0, 1, 1]`
 
-## UT-DET-003 範囲外を 0〜1 に丸める
+## UT-DET-003 Out-of-range values are clamped to 0 to 1
 
 - **ID**: UT-DET-003
-- **観点**: 異常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Abnormal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力（it.each）
-| 入力 | 期待 |
+### Input (it.each)
+| Input | Expected |
 | --- | --- |
 | `[-0.1, 0.2, 1.2, 0.9]` | `[0, 0.2, 1, 0.9]` |
 | `[-5, -5, 5, 5]` | `[0, 0, 1, 1]` |
 | `[1.5, 1.5, 2, 2]` | `[1, 1, 1, 1]` |
 | `[-2, -1, -0.5, -0.1]` | `[0, 0, 0, 0]` |
 
-### 期待結果
-上表の期待値と一致する。
+### Expected results
+Matches the expected values in the table above.
 
-## UT-DET-004 x1>x2 / y1>y2 を入れ替える
+## UT-DET-004 Swaps x1>x2 / y1>y2
 
 - **ID**: UT-DET-004
-- **観点**: 条件分岐
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Conditional branch
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力（it.each）
-| 入力 | 期待 |
+### Input (it.each)
+| Input | Expected |
 | --- | --- |
-| `[0.8, 0.1, 0.2, 0.9]`（x のみ反転） | `[0.2, 0.1, 0.8, 0.9]` |
-| `[0.1, 0.9, 0.5, 0.2]`（y のみ反転） | `[0.1, 0.2, 0.5, 0.9]` |
-| `[0.8, 0.9, 0.2, 0.1]`（両方反転） | `[0.2, 0.1, 0.8, 0.9]` |
-| `[1.5, 0.9, -0.5, 0.1]`（反転かつ範囲外） | `[0, 0.1, 1, 0.9]` |
+| `[0.8, 0.1, 0.2, 0.9]` (only x reversed) | `[0.2, 0.1, 0.8, 0.9]` |
+| `[0.1, 0.9, 0.5, 0.2]` (only y reversed) | `[0.1, 0.2, 0.5, 0.9]` |
+| `[0.8, 0.9, 0.2, 0.1]` (both reversed) | `[0.2, 0.1, 0.8, 0.9]` |
+| `[1.5, 0.9, -0.5, 0.1]` (reversed and out of range) | `[0, 0.1, 1, 0.9]` |
 
-### 期待結果
-上表の期待値と一致する。
+### Expected results
+Matches the expected values in the table above.
 
-## UT-DET-005 NaN / Infinity は 0 として扱う
+## UT-DET-005 NaN / Infinity are treated as 0
 
 - **ID**: UT-DET-005
-- **観点**: 異常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Abnormal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力（it.each）
-| 入力 | 期待 |
+### Input (it.each)
+| Input | Expected |
 | --- | --- |
 | `[NaN, 0.2, 0.5, 0.9]` | `[0, 0.2, 0.5, 0.9]` |
-| `[0.1, 0.2, Infinity, 0.9]` | `[0, 0.2, 0.1, 0.9]`（Infinity は 0 になり、x1=0.1・x2=0 を入れ替えて x1=0, x2=0.1） |
+| `[0.1, 0.2, Infinity, 0.9]` | `[0, 0.2, 0.1, 0.9]` (Infinity becomes 0, then x1=0.1 and x2=0 are swapped to give x1=0, x2=0.1) |
 
-### 期待結果
-上表のとおり。いずれも例外を投げず、全要素が [0,1] の有限数で x1<=x2, y1<=y2。
+### Expected results
+As in the table above. No exception is thrown, and all elements are finite numbers in [0,1] with x1<=x2, y1<=y2.
 
-> 注: 設計書に非有限値の扱いの明記はない（実装由来の防御）。実装が変わる場合は「例外なし・全要素が [0,1] の有限数・x1<=x2, y1<=y2」を最低限の合否基準とする。
+> Note: the design document does not specify how non-finite values are handled (a safeguard from the implementation). If the implementation changes, the minimum pass criterion is "no exception, all elements are finite numbers in [0,1], x1<=x2, y1<=y2".
 
-## UT-DET-006 入力配列を変更しない
+## UT-DET-006 Does not modify the input array
 
 - **ID**: UT-DET-006
-- **観点**: 出力の正確性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Output correctness
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
+### Input
 `const b: Bbox = [0.8, 0.9, 0.2, 0.1]`
 
-### 期待結果
-呼び出し後も `b` は `[0.8, 0.9, 0.2, 0.1]` のまま。戻り値は別の配列（`not.toBe(b)`）。
+### Expected results
+After the call, `b` is still `[0.8, 0.9, 0.2, 0.1]`. The return value is a different array (`not.toBe(b)`).
 
-## UT-DET-007 同一ボックスの IoU は 1
+## UT-DET-007 The IoU of identical boxes is 1
 
 - **ID**: UT-DET-007
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
+### Input
 `a = b = [0.1, 0.2, 0.6, 0.8]`
 
-### 期待結果
-`iou(a, b)` が `toBeCloseTo(1)`。
+### Expected results
+`iou(a, b)` is `toBeCloseTo(1)`.
 
-## UT-DET-008 重なりがなければ IoU は 0
+## UT-DET-008 The IoU is 0 when there is no overlap
 
 - **ID**: UT-DET-008
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`a = [0, 0, 0.25, 0.25]`、`b = [0.5, 0.5, 1, 1]`
+### Input
+`a = [0, 0, 0.25, 0.25]`, `b = [0.5, 0.5, 1, 1]`
 
-### 期待結果
+### Expected results
 `0`
 
-## UT-DET-009 辺だけ接するボックスの IoU は 0
+## UT-DET-009 The IoU of boxes touching only at an edge is 0
 
 - **ID**: UT-DET-009
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`a = [0, 0, 0.5, 1]`、`b = [0.5, 0, 1, 1]`（x=0.5 で接する）
+### Input
+`a = [0, 0, 0.5, 1]`, `b = [0.5, 0, 1, 1]` (touching at x=0.5)
 
-### 期待結果
-`0`（交差幅 0）。
+### Expected results
+`0` (intersection width 0).
 
-## UT-DET-010 部分的な重なり
+## UT-DET-010 Partial overlap
 
 - **ID**: UT-DET-010
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`a = [0, 0, 1, 1]`、`b = [0.5, 0, 1.5, 1]`（未クランプの値をそのまま渡す）
+### Input
+`a = [0, 0, 1, 1]`, `b = [0.5, 0, 1.5, 1]` (unclamped values are passed as they are)
 
-### 期待結果
-交差 0.5、和集合 1.5 で `toBeCloseTo(1/3)`。
+### Expected results
+Intersection 0.5, union 1.5, so `toBeCloseTo(1/3)`.
 
-## UT-DET-011 包含関係の IoU
+## UT-DET-011 IoU with containment
 
 - **ID**: UT-DET-011
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`a = [0, 0, 1, 1]`、`b = [0, 0, 0.5, 0.5]`
+### Input
+`a = [0, 0, 1, 1]`, `b = [0, 0, 0.5, 0.5]`
 
-### 期待結果
+### Expected results
 `0.25`
 
-## UT-DET-012 和集合が 0 なら 0
+## UT-DET-012 A union of 0 gives 0
 
 - **ID**: UT-DET-012
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`a = b = [0.5, 0.5, 0.5, 0.5]`（面積 0）
+### Input
+`a = b = [0.5, 0.5, 0.5, 0.5]` (area 0)
 
-### 期待結果
-`0`（0 除算で NaN にならない。`Number.isNaN` が false）。
+### Expected results
+`0` (division by zero does not give NaN; `Number.isNaN` is false).
 
-## UT-DET-013 引数の順序に依存しない
+## UT-DET-013 Does not depend on argument order
 
 - **ID**: UT-DET-013
-- **観点**: 出力の正確性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Output correctness
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-UT-DET-010 / UT-DET-011 の a, b を入れ替える。
+### Input
+UT-DET-010 / UT-DET-011 with a and b swapped.
 
-### 期待結果
-`iou(a, b) === iou(b, a)`。
+### Expected results
+`iou(a, b) === iou(b, a)`.
 
-## UT-DET-014 confidence がしきい値ちょうどなら残す
+## UT-DET-014 Confidence exactly at the threshold is kept
 
 - **ID**: UT-DET-014
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`dets = [person@0.5]`、`targets = {person}`、`threshold = 0.5`
+### Input
+`dets = [person@0.5]`, `targets = {person}`, `threshold = 0.5`
 
-### 期待結果
-1 件残る（`>=`）。
+### Expected results
+1 item remains (`>=`).
 
-## UT-DET-015 しきい値をわずかに下回ると除外する
+## UT-DET-015 Slightly below the threshold is excluded
 
 - **ID**: UT-DET-015
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`dets = [person@0.49, person@0.5, person@0.51]`、`targets = {person}`、`threshold = 0.5`
+### Input
+`dets = [person@0.49, person@0.5, person@0.51]`, `targets = {person}`, `threshold = 0.5`
 
-### 期待結果
-`0.5` と `0.51` の 2 件のみ残る。`0.49` は除外。
+### Expected results
+Only the 2 items `0.5` and `0.51` remain. `0.49` is excluded.
 
-## UT-DET-016 対象外ラベルは除外する
+## UT-DET-016 Non-target labels are excluded
 
 - **ID**: UT-DET-016
-- **観点**: 条件分岐
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Conditional branch
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`dets = [person@0.9, dog@0.9, cell phone@0.9]`、`targets = {person, cell phone}`、`threshold = 0.5`
+### Input
+`dets = [person@0.9, dog@0.9, cell phone@0.9]`, `targets = {person, cell phone}`, `threshold = 0.5`
 
-### 期待結果
-`person` と `cell phone` のみ。ラベルは完全一致で比較される（空白を含む `cell phone` も一致する）。
+### Expected results
+Only `person` and `cell phone`. Labels are compared by exact match (`cell phone`, which contains a space, also matches).
 
-## UT-DET-017 入力の順序を保つ
+## UT-DET-017 Keeps the input order
 
 - **ID**: UT-DET-017
-- **観点**: 出力の正確性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Output correctness
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`dets = [dog@0.6, person@0.9, dog@0.7, person@0.3]`、`targets = {dog, person}`、`threshold = 0.5`
+### Input
+`dets = [dog@0.6, person@0.9, dog@0.7, person@0.3]`, `targets = {dog, person}`, `threshold = 0.5`
 
-### 期待結果
-`[dog@0.6, person@0.9, dog@0.7]`（入力順。信頼度順に並べ替えない）。
+### Expected results
+`[dog@0.6, person@0.9, dog@0.7]` (input order; not sorted by confidence).
 
-## UT-DET-018 空入力・空 targets
+## UT-DET-018 Empty input / empty targets
 
 - **ID**: UT-DET-018
-- **観点**: 繰り返し処理
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Iteration
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-(a) `dets = []`、(b) `targets = {}` で dets が複数
+### Input
+(a) `dets = []`, (b) `targets = {}` with several dets
 
-### 期待結果
-どちらも `[]`。
+### Expected results
+Both `[]`.
 
-## UT-DET-019 入力配列を変更しない
+## UT-DET-019 Does not modify the input array
 
 - **ID**: UT-DET-019
-- **観点**: 出力の正確性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Output correctness
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-複数件の `dets`（一部は除外される条件）。
+### Input
+Several `dets` (under conditions that exclude some).
 
-### 期待結果
-呼び出し後の `dets` の長さと中身が不変。戻り値は新しい配列。
+### Expected results
+The length and contents of `dets` are unchanged after the call. The return value is a new array.
 
-## UT-DET-020 整数ピクセルに乗る座標
+## UT-DET-020 Coordinates that fall on whole pixels
 
 - **ID**: UT-DET-020
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`b = [0.25, 0.25, 0.5, 0.5]`、`w = h = 640`
+### Input
+`b = [0.25, 0.25, 0.5, 0.5]`, `w = h = 640`
 
-### 期待結果
+### Expected results
 `{ sx: 160, sy: 160, sw: 160, sh: 160 }`
 
-## UT-DET-021 小数座標は外側に広げる
+## UT-DET-021 Fractional coordinates are expanded outward
 
 - **ID**: UT-DET-021
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-(a) `b = [0.25, 0.25, 0.5, 0.5]`、`w = h = 10`（x1*w=2.5、x2*w=5）
-(b) `b = [0.25, 0.25, 0.55, 0.55]`、`w = h = 10`（x2*w=5.5）
+### Input
+(a) `b = [0.25, 0.25, 0.5, 0.5]`, `w = h = 10` (x1*w=2.5, x2*w=5)
+(b) `b = [0.25, 0.25, 0.55, 0.55]`, `w = h = 10` (x2*w=5.5)
 
-### 期待結果
-(a) `{ sx: 2, sy: 2, sw: 3, sh: 3 }`（`sx = floor(2.5) = 2`、`sw = ceil(5) − 2 = 3`）。
-(b) `sw = sh = ceil(5.5) − 2 = 4`。
+### Expected results
+(a) `{ sx: 2, sy: 2, sw: 3, sh: 3 }` (`sx = floor(2.5) = 2`, `sw = ceil(5) − 2 = 3`).
+(b) `sw = sh = ceil(5.5) − 2 = 4`.
 
-## UT-DET-022 幅・高さ 0 のボックスは最小 1px
+## UT-DET-022 A box with width or height 0 becomes at least 1px
 
 - **ID**: UT-DET-022
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`b = [0.5, 0.5, 0.5, 0.5]`、`w = h = 10`
+### Input
+`b = [0.5, 0.5, 0.5, 0.5]`, `w = h = 10`
 
-### 期待結果
+### Expected results
 `{ sx: 5, sy: 5, sw: 1, sh: 1 }`
 
-## UT-DET-023 右下端でも画像外にはみ出さない
+## UT-DET-023 Does not go outside the image even at the bottom right
 
 - **ID**: UT-DET-023
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`b = [1, 1, 1, 1]`、`w = h = 10`（sx=10、sw=1 では 11 になる）
+### Input
+`b = [1, 1, 1, 1]`, `w = h = 10` (sx=10 and sw=1 would give 11)
 
-### 期待結果
-`{ sx: 9, sy: 9, sw: 1, sh: 1 }`（`sx + sw <= w` に収めるため sx を詰める）。
+### Expected results
+`{ sx: 9, sy: 9, sw: 1, sh: 1 }` (sx is reduced to satisfy `sx + sw <= w`).
 
-## UT-DET-024 範囲外の座標は画像全体に収まる
+## UT-DET-024 Out-of-range coordinates fit within the whole image
 
 - **ID**: UT-DET-024
-- **観点**: 異常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Abnormal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`b = [-0.5, -0.5, 1.5, 1.5]`、`w = 20, h = 10`
+### Input
+`b = [-0.5, -0.5, 1.5, 1.5]`, `w = 20, h = 10`
 
-### 期待結果
+### Expected results
 `{ sx: 0, sy: 0, sw: 20, sh: 10 }`
 
-## UT-DET-025 反転した座標を正規化する
+## UT-DET-025 Normalizes reversed coordinates
 
 - **ID**: UT-DET-025
-- **観点**: 条件分岐
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Conditional branch
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`b = [0.75, 0.75, 0.25, 0.25]`、`w = h = 100`
+### Input
+`b = [0.75, 0.75, 0.25, 0.25]`, `w = h = 100`
 
-### 期待結果
+### Expected results
 `{ sx: 25, sy: 25, sw: 50, sh: 50 }`
 
-## UT-DET-026 縦横が異なる画像サイズ
+## UT-DET-026 Image sizes with different width and height
 
 - **ID**: UT-DET-026
-- **観点**: 組み合わせ
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Combination
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`b = [0.25, 0.5, 0.75, 1]`、`w = 1280, h = 720`
+### Input
+`b = [0.25, 0.5, 0.75, 1]`, `w = 1280, h = 720`
 
-### 期待結果
-`{ sx: 320, sy: 360, sw: 640, sh: 360 }`（x は w、y は h に掛ける。取り違えがない）。
+### Expected results
+`{ sx: 320, sy: 360, sw: 640, sh: 360 }` (x is multiplied by w and y by h, with no mix-up).
 
-## UT-DET-027 1x1 画像
+## UT-DET-027 1x1 image
 
 - **ID**: UT-DET-027
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`b = [0, 0, 1, 1]`、`w = h = 1`
+### Input
+`b = [0, 0, 1, 1]`, `w = h = 1`
 
-### 期待結果
+### Expected results
 `{ sx: 0, sy: 0, sw: 1, sh: 1 }`
 
-## UT-DET-028 横長の推論サイズ
+## UT-DET-028 Inference size for landscape
 
 - **ID**: UT-DET-028
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力（it.each）
-| w x h | 期待 |
+### Input (it.each)
+| w x h | Expected |
 | --- | --- |
 | 1280 x 720 | `{640, 360}` |
 | 1920 x 1080 | `{640, 360}` |
 | 800 x 600 | `{640, 480}` |
 
-### 期待結果
-上表のとおり。
+### Expected results
+As in the table above.
 
-## UT-DET-029 縦長の推論サイズ
+## UT-DET-029 Inference size for portrait
 
 - **ID**: UT-DET-029
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
+### Input
 `w = 720, h = 1280`
 
-### 期待結果
+### Expected results
 `{ width: 360, height: 640 }`
 
-## UT-DET-030 長辺がすでに 640
+## UT-DET-030 Long side is already 640
 
 - **ID**: UT-DET-030
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`640 x 480`、`480 x 640`
+### Input
+`640 x 480`, `480 x 640`
 
-### 期待結果
-`{640, 480}`、`{480, 640}`（変化なし）。
+### Expected results
+`{640, 480}`, `{480, 640}` (unchanged).
 
-## UT-DET-031 短辺の四捨五入
+## UT-DET-031 Rounding of the short side
 
 - **ID**: UT-DET-031
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`w = 1000, h = 999`（scale = 0.64、短辺 639.36）
+### Input
+`w = 1000, h = 999` (scale = 0.64, short side 639.36)
 
-### 期待結果
-`{ width: 640, height: 639 }`（切り捨て・切り上げではなく四捨五入）。
+### Expected results
+`{ width: 640, height: 639 }` (rounded to nearest, not always down or up).
 
-## UT-DET-032 短辺が極小でも最小 1
+## UT-DET-032 At least 1 even when the short side is tiny
 
 - **ID**: UT-DET-032
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`w = 10000, h = 1`（短辺 0.064 → round で 0 になりうる）
+### Input
+`w = 10000, h = 1` (short side 0.064 → round could give 0)
 
-### 期待結果
-`{ width: 640, height: 1 }`。`width` / `height` はいずれも 1 以上。
+### Expected results
+`{ width: 640, height: 1 }`. Both `width` and `height` are at least 1.
 
-## UT-DET-033 無効な寸法は 640x480
+## UT-DET-033 Invalid dimensions give 640x480
 
 - **ID**: UT-DET-033
-- **観点**: 異常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Abnormal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力（it.each）
-`(0, 0)`、`(0, 720)`、`(1280, 0)`、`(NaN, 720)`、`(1280, NaN)`、`(-1, 720)`
+### Input (it.each)
+`(0, 0)`, `(0, 720)`, `(1280, 0)`, `(NaN, 720)`, `(1280, NaN)`, `(-1, 720)`
 
-### 期待結果
-すべて `{ width: 640, height: 480 }`。
+### Expected results
+All `{ width: 640, height: 480 }`.
 
-## UT-DET-034 小さい映像は拡大される
+## UT-DET-034 Small video is enlarged
 
 - **ID**: UT-DET-034
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`w = h = 320`、`w = 160, h = 120`
+### Input
+`w = h = 320`, `w = 160, h = 120`
 
-### 期待結果
-`{640, 640}`、`{640, 480}`（長辺は常に 640 になる）。
+### Expected results
+`{640, 640}`, `{640, 480}` (the long side is always 640).

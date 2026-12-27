@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatClock, pad } from '../../src/lib/time';
 
-// 仕様書: docs/tests/unit/fileName.md（UT-FNM-022 / 023 は time.ts が対象）
+// Specification: docs/tests/unit/fileName.md (UT-FNM-022 / 023 cover time.ts)
 describe('pad', () => {
   it.each<[number, number | undefined, string]>([
     [0, undefined, '00'],
@@ -12,7 +12,7 @@ describe('pad', () => {
     [0, 3, '000'],
     [999, 3, '999'],
     [5, 1, '5'],
-  ])('UT-FNM-022 ゼロ埋め pad(%d, %s) -> %s', (n, len, expected) => {
+  ])('UT-FNM-022 zero padding pad(%d, %s) -> %s', (n, len, expected) => {
     expect(len === undefined ? pad(n) : pad(n, len)).toBe(expected);
   });
 });
@@ -26,7 +26,7 @@ describe('formatClock', () => {
   ])('UT-FNM-023 HH:mm:ss (%d,%d,%d)', (h, m, s, expected) => {
     const base = new Date(2026, 11, 4, h, m, s, 0).getTime();
     expect(formatClock(base)).toBe(expected);
-    // ミリ秒は表示に影響しない
+    // Milliseconds do not affect the display
     expect(formatClock(base + 999)).toBe(expected);
   });
 });

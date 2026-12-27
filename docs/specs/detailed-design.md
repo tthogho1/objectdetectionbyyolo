@@ -1,22 +1,22 @@
-# 詳細設計書：カメラ検出オブジェクトの自動クロップ機能
+# Detailed design: automatic cropping of objects detected by the camera
 
-- 作成日: 2026-12-04
-- 対象: objectdetectionbyyolo（YOLOv8n / YOLO11n × Rust/Candle → WebAssembly × React）
-- 入力資料: `docs/specs/requirements-definition.md`（承認済み）、`docs/specs/basic-design.md`（承認済み）
-- ステータス: 承認済み（2026-12-05）
-- 更新: 2026-12-05 実装結果を反映（`changes/20261205-auto-crop/`）
-- 更新: 2026-12-26 YOLO11n の追加とモデル切り替えを反映（`changes/20261226-yolo11-model-switch/`）
+- Created: 2026-12-04
+- Target: objectdetectionbyyolo (YOLOv8n / YOLO11n × Rust/Candle → WebAssembly × React)
+- Input: `docs/specs/requirements-definition.md` (approved), `docs/specs/basic-design.md` (approved)
+- Status: Approved (2026-12-05)
+- Updated: 2026-12-05, reflects the implementation (`changes/20261205-auto-crop/`)
+- Updated: 2026-12-26, reflects the addition of YOLO11n and model switching (`changes/20261226-yolo11-model-switch/`)
 
-> サーバー API・DB はないため、`docs/specs/api/openapi.yaml` は作らない。「API」はメインスレッドと Worker 間のメッセージと、TS モジュールの関数インターフェースを指す。
-> Rust/WASM の推論部の構成は 2-6 を参照（モデル切り替えで追加）。
+> There is no server API or DB, so `docs/specs/api/openapi.yaml` is not created. "API" here means the messages between the main thread and the Worker and the function interfaces of the TS modules.
+> See 2-6 for the structure of the Rust/WASM inference code (added with model switching).
 
 ---
 
-## 1. 処理シーケンス
+## 1. Processing sequences
 
-### 1-1. シーケンス図
+### 1-1. Sequence diagrams
 
-#### SEQ-01: モデル初期化（E-01）
+#### SEQ-01: Model initialization (E-01)
 
 ```mermaid
 sequenceDiagram
@@ -24,68 +24,68 @@ sequenceDiagram
   participant HW as useDetectorWorker
   participant W as worker.ts
   participant Wasm as WASM(lib.rs)
-  participant Host as 静的配信
+  participant Host as Static hosting
 
-  CM->>HW: マウント / model の変更（status = 'loading'）
+  CM->>HW: mount / model changed (status = 'loading')
   HW->>W: new Worker(worker.ts, {type: 'module'})
   HW->>W: postMessage({type: 'init', modelPath: MODELS[model].path, modelType: model})
   W->>Wasm: initWasm()
   W->>Wasm: init(modelPath, modelType)
   Wasm->>Host: fetch(modelPath)
-  alt 成功
+  alt success
     Wasm-->>W: Ok
     W-->>HW: {type: 'ready'}
-    HW->>CM: status = 'ready' → フレームループ開始（SEQ-02）
-  else 取得・ロード失敗
+    HW->>CM: status = 'ready' → start the frame loop (SEQ-02)
+  else fetch or load failed
     Wasm-->>W: Err(JsValue)
     W-->>HW: {type: 'error', phase: 'init', message}
-    HW->>CM: status = 'error' → MSG-E01 を表示
+    HW->>CM: status = 'error' → show MSG-E01
   end
-  Note over CM,HW: アンマウント時と model の変更時に worker.terminate()
+  Note over CM,HW: worker.terminate() on unmount and when the model changes
 ```
 
-#### SEQ-02: フレームループと自動クロップ（E-02 / M-03 / M-04 / M-06）
+#### SEQ-02: Frame loop and auto-crop (E-02 / M-03 / M-04 / M-06)
 
 ```mermaid
 sequenceDiagram
   participant FL as useFrameLoop
   participant V as video
   participant W as worker.ts
-  participant AC as handleResult（CameraMode）
+  participant AC as handleResult (CameraMode)
   participant TR as Tracker
   participant CR as cropToJpeg
   participant G as useGallery
 
-  FL->>FL: frameId = nextFrameId++、capturedAt = Date.now()
-  alt 自動クロップ ON
-    FL->>V: createImageBitmap(video)（元解像度）
-    FL->>FL: 推論キャンバスに bitmap を縮小描画
+  FL->>FL: frameId = nextFrameId++, capturedAt = Date.now()
+  alt auto-crop ON
+    FL->>V: createImageBitmap(video) (full resolution)
+    FL->>FL: draw bitmap scaled down onto the inference canvas
   else OFF
-    FL->>FL: 推論キャンバスに video を縮小描画（bitmap なし）
+    FL->>FL: draw video scaled down onto the inference canvas (no bitmap)
   end
   FL->>FL: getImageData → inFlight = {frameId, bitmap, capturedAt}
-  FL->>W: {type: 'detect', frameId, imageData, width, height}（transfer）
+  FL->>W: {type: 'detect', frameId, imageData, width, height} (transfer)
   W-->>FL: {type: 'detections', frameId, detections}
   FL->>AC: onResult(detections, inFlight)
-  AC->>AC: setDetections（ボックス表示更新）
-  opt bitmap あり かつ 自動クロップ ON
+  AC->>AC: setDetections (update the boxes)
+  opt bitmap present and auto-crop ON
     AC->>TR: update(filterTargets(detections, targets, threshold))
     TR-->>AC: newDetections
-    AC->>AC: 残り枠 = GALLERY_LIMIT − 件数 − 処理中の件数 で切り詰め
-    par 新規ごと（非同期・ループは待たない）
+    AC->>AC: truncate to remaining slots = GALLERY_LIMIT − count − crops in progress
+    par for each new object (asynchronous, the loop does not wait)
       AC->>CR: cropToJpeg(bitmap, bbox)
       CR-->>AC: {blob, width, height}
       AC->>G: add(GalleryItem)
     end
-    AC->>AC: 全クロップ完了後に bitmap.close()
+    AC->>AC: bitmap.close() after all crops finish
   end
-  opt bitmap あり かつ クロップなし
+  opt bitmap present and nothing to crop
     AC->>AC: bitmap.close()
   end
-  FL->>FL: requestAnimationFrame(sendFrame)（次フレーム）
+  FL->>FL: requestAnimationFrame(sendFrame) (next frame)
 ```
 
-#### SEQ-03: 検出エラーからの継続
+#### SEQ-03: Continuing after a detection error
 
 ```mermaid
 sequenceDiagram
@@ -93,11 +93,11 @@ sequenceDiagram
   participant W as worker.ts
   FL->>W: {type: 'detect', frameId}
   W-->>FL: {type: 'error', phase: 'detect', frameId, message}
-  FL->>FL: logger.warn、inFlight.bitmap?.close()、inFlight = null
-  FL->>FL: requestAnimationFrame(sendFrame)（ループを止めない）
+  FL->>FL: logger.warn, inFlight.bitmap?.close(), inFlight = null
+  FL->>FL: requestAnimationFrame(sendFrame) (the loop does not stop)
 ```
 
-#### SEQ-04: カメラ起動・切り替え（M-08）
+#### SEQ-04: Camera start and switching (M-08)
 
 ```mermaid
 sequenceDiagram
@@ -107,44 +107,44 @@ sequenceDiagram
   participant V as video
   participant CM as CameraMode
 
-  CS->>CS: generation++（古い要求を無効化）
+  CS->>CS: generation++ (invalidates older requests)
   CS->>MD: getUserMedia({video: {facingMode: {ideal}, width: {ideal: 1280}, height: {ideal: 720}}, audio: false})
-  alt 成功
+  alt success
     MD-->>CS: stream
-    alt generation が古い
-      CS->>CS: stream の全トラックを stop()（破棄）
-    else 最新
+    alt generation is old
+      CS->>CS: stop() all tracks of the stream (discard)
+    else latest
       CS->>V: srcObject = stream
       CS->>MD: enumerateDevices()
-      CS->>CS: canSwitch = videoinput 数 ≥ 2
+      CS->>CS: canSwitch = number of videoinput ≥ 2
     end
-  else 失敗
+  else failure
     CS->>CS: error = classifyCameraError(e)
-    CS->>CM: 自動クロップを停止、MSG-E02〜E05 を表示
+    CS->>CM: stop auto-crop, show MSG-E02 to E05
   end
   UI->>CS: switchCamera()
-  CS->>CS: 今の stream の全トラックを stop()
-  CS->>CS: facingMode を反転 → 上記の起動処理
+  CS->>CS: stop() all tracks of the current stream
+  CS->>CS: flip facingMode → run the start sequence above
   CS->>CM: onStreamChanged() → tracker.reset()
 ```
 
-#### SEQ-05: 自動クロップの開始/停止（M-02 / F-11）
+#### SEQ-05: Start/stop auto-crop (M-02 / F-11)
 
 ```mermaid
 sequenceDiagram
   participant UI as AutoCropPanel
   participant CM as CameraMode
   participant TR as Tracker
-  UI->>CM: 開始ボタン
-  CM->>CM: canStart を確認（ready、カメラ正常、対象 ≥ 1、件数 < 上限）
+  UI->>CM: start button
+  CM->>CM: check canStart (ready, camera OK, targets ≥ 1, count < limit)
   CM->>TR: reset()
-  CM->>CM: enabled = true、limitNotice = false
-  UI->>CM: 停止ボタン
-  CM->>CM: enabled = false（処理中のクロップは完了させ、ギャラリーに追加する）
-  Note over CM: ギャラリー追加後に件数 ≥ GALLERY_LIMIT なら enabled = false、limitNotice = true（MSG-W01）
+  CM->>CM: enabled = true, limitNotice = false
+  UI->>CM: stop button
+  CM->>CM: enabled = false (crops in progress finish and are added to the gallery)
+  Note over CM: if count ≥ GALLERY_LIMIT after adding to the gallery, enabled = false, limitNotice = true (MSG-W01)
 ```
 
-#### SEQ-06: ギャラリーの削除・ダウンロード（M-06 / M-07）
+#### SEQ-06: Gallery deletion and download (M-06 / M-07)
 
 ```mermaid
 sequenceDiagram
@@ -154,24 +154,24 @@ sequenceDiagram
   participant D as triggerDownload
 
   GC->>G: remove(id)
-  G->>G: URL.revokeObjectURL(item.objectUrl) → 一覧から外す
+  G->>G: URL.revokeObjectURL(item.objectUrl) → remove from the list
   GC->>GC: window.confirm(MSG-C01)
   alt OK
-    GC->>G: clear() → 全 objectUrl を解放
+    GC->>G: clear() → release all objectUrls
   end
-  GC->>D: triggerDownload(item.objectUrl, item.fileName)（個別）
-  GC->>GC: zipping = true（ボタン無効、MSG-I04）
+  GC->>D: triggerDownload(item.objectUrl, item.fileName) (individual)
+  GC->>GC: zipping = true (button disabled, MSG-I04)
   GC->>Z: buildZip(items)
-  alt 成功
+  alt success
     Z-->>GC: Blob(application/zip)
     GC->>D: triggerDownload(blob, buildZipName(new Date()))
-  else 失敗
-    GC->>GC: MSG-E06 を表示（ギャラリーは残す）
+  else failure
+    GC->>GC: show MSG-E06 (the gallery is kept)
   end
   GC->>GC: zipping = false
 ```
 
-#### SEQ-07: モード切り替えと離脱警告（DLG-02 / DLG-03）
+#### SEQ-07: Mode switching and the leave warning (DLG-02 / DLG-03)
 
 ```mermaid
 sequenceDiagram
@@ -180,64 +180,64 @@ sequenceDiagram
   participant BU as useBeforeUnload
   CM->>App: onGalleryCountChange(items.length)
   CM->>BU: useBeforeUnload(items.length > 0)
-  BU->>BU: true の間だけ window に beforeunload を登録（preventDefault と returnValue 設定）
-  App->>App: Upload Image ボタン
-  alt mode = camera かつ galleryCount > 0
+  BU->>BU: register beforeunload on window only while true (calls preventDefault and sets returnValue)
+  App->>App: Upload Image button
+  alt mode = camera and galleryCount > 0
     App->>App: window.confirm(MSG-C02)
-    alt キャンセル
-      App->>App: 何もしない
+    alt cancel
+      App->>App: do nothing
     end
   end
-  App->>App: setMode('image') → CameraMode アンマウント（後片付け）
+  App->>App: setMode('image') → CameraMode unmounts (cleanup)
 ```
 
-### 1-2. アクティビティ図
+### 1-2. Activity diagrams
 
-#### ACT-01: `Tracker.update`（新規出現の判定）
+#### ACT-01: `Tracker.update` (new-appearance check)
 
 ```mermaid
 flowchart TD
-  S(["update(dets)"]) --> P[候補ペアを作る:<br/>track × det で label が同じ かつ IoU ≥ TRACK_IOU_THRESHOLD]
-  P --> Sort[IoU の降順に並べる]
-  Sort --> Loop{未処理のペアあり?}
-  Loop -->|あり| Used{track または det が<br/>割り当て済み?}
-  Used -->|はい| Loop
-  Used -->|いいえ| Assign[割り当てる:<br/>track.bbox = det.bbox、missedFrames = 0]
+  S(["update(dets)"]) --> P[Build candidate pairs:<br/>track × det with the same label and IoU ≥ TRACK_IOU_THRESHOLD]
+  P --> Sort[Sort by IoU, descending]
+  Sort --> Loop{Any unprocessed pairs?}
+  Loop -->|Yes| Used{Is the track or det<br/>already assigned?}
+  Used -->|Yes| Loop
+  Used -->|No| Assign[Assign:<br/>track.bbox = det.bbox, missedFrames = 0]
   Assign --> Loop
-  Loop -->|なし| Miss[割り当てのない track:<br/>missedFrames++]
-  Miss --> Del[missedFrames ≥ TRACK_MAX_MISSED の track を削除]
-  Del --> New[割り当てのない det:<br/>新しい track を作る（missedFrames = 0）]
-  New --> R([新しい track を作った det の配列を返す])
+  Loop -->|No| Miss[Unassigned tracks:<br/>missedFrames++]
+  Miss --> Del[Remove tracks with missedFrames ≥ TRACK_MAX_MISSED]
+  Del --> New[Unassigned dets:<br/>create a new track with missedFrames = 0]
+  New --> R([Return the array of dets that created a new track])
 ```
 
-#### ACT-02: 検出結果の処理 `handleResult`
+#### ACT-02: Handling detection results, `handleResult`
 
 ```mermaid
 flowchart TD
-  S([detections 受信]) --> M{frameId が inFlight と一致?}
-  M -->|いいえ| Warn["logger.warn して無視する（inFlight も次フレーム要求もそのまま）"]
-  M -->|はい| Ov[setDetections（ボックス表示）]
-  Ov --> B{bitmap あり かつ enabled?}
-  B -->|いいえ| C1[bitmap があれば close] --> Next
-  B -->|はい| F[filterTargets]
+  S([detections received]) --> M{Does frameId match inFlight?}
+  M -->|No| Warn["logger.warn and ignore (inFlight and the next frame request stay as they are)"]
+  M -->|Yes| Ov[setDetections: show boxes]
+  Ov --> B{bitmap present and enabled?}
+  B -->|No| C1[close bitmap if present] --> Next
+  B -->|Yes| F[filterTargets]
   F --> T[tracker.update → newDets]
-  T --> L[残り枠で newDets を切り詰める]
-  L --> E{newDets が空?}
-  E -->|はい| C1
-  E -->|いいえ| Crop[各 det を cropToJpeg（非同期）<br/>pendingCrops += n]
-  Crop --> Next([次フレームを要求])
-  Crop -.->|Promise.allSettled 完了| Done["bitmap.close()、pendingCrops −= n<br/>成功分を gallery.add、失敗分は logger.warn"]
-  Done -.-> Lim{件数 ≥ GALLERY_LIMIT?}
-  Lim -.->|はい| Stop[enabled = false、limitNotice = true]
+  T --> L[Truncate newDets to the remaining slots]
+  L --> E{Is newDets empty?}
+  E -->|Yes| C1
+  E -->|No| Crop[cropToJpeg for each det, asynchronous<br/>pendingCrops += n]
+  Crop --> Next([Request the next frame])
+  Crop -.->|Promise.allSettled done| Done["bitmap.close(), pendingCrops −= n<br/>gallery.add for successes, logger.warn for failures"]
+  Done -.-> Lim{count ≥ GALLERY_LIMIT?}
+  Lim -.->|Yes| Stop[enabled = false, limitNotice = true]
 ```
 
 ---
 
-## 2. クラス設計
+## 2. Class design
 
-React の関数コンポーネント・カスタムフック・純粋関数モジュールで構成する。クラス（`class` 構文）は `Tracker` だけとする。
+Built from React function components, custom hooks and pure function modules. `Tracker` is the only class (`class` syntax).
 
-### 2-1. クラス図
+### 2-1. Class diagram
 
 ```mermaid
 classDiagram
@@ -379,58 +379,58 @@ classDiagram
   useFrameLoop ..> detection_ts
 ```
 
-### 2-2. クラス・モジュール一覧
+### 2-2. Classes and modules
 
-| 名前 | 配置 | 責務 | 主な依存 | 新規/変更 |
+| Name | Location | Responsibility | Main dependencies | New / changed |
 | --- | --- | --- | --- | --- |
-| App | `web/src/App.tsx` | モード切り替え、ヘッダー（プライバシー表示 M-10）、DLG-03（CameraMode から通知されたギャラリー件数で判定） | CameraMode, ImageDetector, ModelSelector, BoundingBoxOverlay, DetectionCrops | 変更 |
-| ModelSelector | `web/src/components/ModelSelector.tsx` | モデルの選択と推論時間の表示（F-12）。選択中のモデルは App が持つ | constants | 新規 |
-| CameraMode | `web/src/components/CameraMode.tsx` | SCR-01 のコンテナ。フック群を組み合わせ、自動クロップの設定・状態と `handleResult` を持つ | 下記フック、Tracker、crop、fileName | 新規（`Camera.tsx` を置き換え） |
-| CameraView | `web/src/components/CameraView.tsx` | `<video>` と推論用 `<canvas>`（非表示）。映像の縦横比に合わせたコンテナ | — | 新規 |
-| BoundingBoxOverlay | `web/src/components/BoundingBoxOverlay.tsx` | ボックス描画。`isHighlighted` が true のボックスを強調色にする | — | `App.tsx` から移動・変更 |
-| AutoCropPanel | `web/src/components/AutoCropPanel.tsx` | 状態・FPS・開始/停止・カメラ切替・しきい値・ClassSelector | ClassSelector | 新規 |
-| ClassSelector | `web/src/components/ClassSelector.tsx` | 検索・チェックリスト・全選択/全解除 | `COCO_CLASSES` | 新規 |
-| CropGallery | `web/src/components/CropGallery.tsx` | 件数・ZIP・全削除（DLG-01）・カード一覧・ZIP エラー表示。`zipping` / `zipError` の UI 状態を持つ（3-1 の例外） | GalleryCard, zip, download | 新規 |
-| GalleryCard | `web/src/components/GalleryCard.tsx` | サムネイル・ラベル・時刻・個別DL・削除 | download, time | 新規 |
-| StatusBanner | `web/src/components/StatusBanner.tsx` | 情報・警告・エラーの帯表示（文言は messages から） | messages | 新規 |
-| useDetectorWorker | `web/src/hooks/useDetectorWorker.ts` | Worker の生成・初期化・状態・メッセージ振り分け・終了 | worker.ts | 新規 |
-| useCameraStream | `web/src/hooks/useCameraStream.ts` | ストリームの取得・切り替え・停止、エラー分類、カメラ台数 | cameraError | 新規 |
-| useFrameLoop | `web/src/hooks/useFrameLoop.ts` | frameId 採番、bitmap の保持、推論用縮小、1枚ずつの送信、FPS 計測 | useDetectorWorker, detection | 新規 |
-| useGallery | `web/src/hooks/useGallery.ts` | ギャラリーの reducer（add/remove/clear）、Object URL の解放 | — | 新規 |
-| useBeforeUnload | `web/src/hooks/useBeforeUnload.ts` | 条件付きの `beforeunload` 登録 | — | 新規 |
-| Tracker | `web/src/lib/tracker.ts` | IoU による簡易トラッキング（ACT-01） | detection | 新規 |
-| detection | `web/src/lib/detection.ts` | IoU・クランプ・絞り込み・座標変換・推論サイズ計算 | — | 新規 |
-| crop | `web/src/lib/crop.ts` | 切り抜きと JPEG 化 | detection | 新規 |
-| fileName | `web/src/lib/fileName.ts` | ファイル名の生成と重複回避 | — | 新規 |
-| zip | `web/src/lib/zip.ts` | fflate で ZIP（store）を作る | fflate, fileName | 新規 |
-| download | `web/src/lib/download.ts` | `<a download>` によるダウンロード | — | 新規 |
-| cameraError | `web/src/lib/cameraError.ts` | `getUserMedia` の例外をエラーコードに変換する | — | 新規 |
-| logger | `web/src/lib/logger.ts` | レベル付きコンソール出力（3-3） | — | 新規 |
-| time | `web/src/lib/time.ts` | `pad`（ゼロ埋め）と `formatClock`（HH:mm:ss）。fileName と GalleryCard が共有する | — | 新規（レビューで追加） |
-| autoCropStatus | `web/src/lib/autoCropStatus.ts` | `deriveAutoCropStatus`（5-2 の優先順で AutoCropStatus を求める純粋関数） | — | 新規（レビューで追加） |
-| cocoClasses | `web/src/lib/cocoClasses.ts` | `COCO_CLASSES`（Rust `yolo/image_ops.rs` と同じ順序・表記） | — | 新規 |
-| constants | `web/src/constants.ts` | パラメータ（5-1） | — | 新規 |
-| messages | `web/src/messages.ts` | 表示メッセージ（5-3） | — | 新規 |
-| vite-env | `web/src/vite-env.d.ts` | `import.meta.env` の型（`vite/client`） | — | 新規 |
-| types | `web/src/types.ts` | `Detection`、Worker メッセージ型、`GalleryItem` など | — | 変更 |
-| worker | `web/src/worker.ts` | frameId の受け渡し、`error` 応答 | web/pkg/yolo_wasm | 変更 |
-| ImageDetector | `web/src/ImageDetector.tsx` | 既存。`error` 受信で `busy` を解除し、phase=init なら MSG-E01、detect なら MSG-E07 を出す。検出成功時と新しいファイル選択時にエラー表示を消す。Worker 処理は `useDetectorWorker` を使う。モデル切り替え後、準備ができたら表示中の画像を検出し直す。要求ごとに frameId を付け、検出中に別の画像が選ばれたら前の画像の応答を無視する。`children`（BoundingBoxOverlay）は `.image-frame` の中で画像に重ねる | useDetectorWorker | 変更（軽微） |
-| DetectionCrops | `web/src/DetectionCrops.tsx` | 既存のまま | — | なし |
-| Camera | `web/src/Camera.tsx` | **削除**（CameraMode / CameraView / useFrameLoop に分ける） | — | 削除 |
+| App | `web/src/App.tsx` | Mode switching, header (privacy notice M-10), DLG-03 (decided from the gallery count reported by CameraMode) | CameraMode, ImageDetector, ModelSelector, BoundingBoxOverlay, DetectionCrops | Change |
+| ModelSelector | `web/src/components/ModelSelector.tsx` | Model selection and inference time display (F-12). App holds the selected model | constants | New |
+| CameraMode | `web/src/components/CameraMode.tsx` | Container for SCR-01. Combines the hooks and holds the auto-crop settings, state and `handleResult` | The hooks below, Tracker, crop, fileName | New (replaces `Camera.tsx`) |
+| CameraView | `web/src/components/CameraView.tsx` | `<video>` and the inference `<canvas>` (hidden). The container follows the video's aspect ratio | — | New |
+| BoundingBoxOverlay | `web/src/components/BoundingBoxOverlay.tsx` | Draws the boxes. Boxes for which `isHighlighted` is true get the highlight color | — | Moved from `App.tsx` and changed |
+| AutoCropPanel | `web/src/components/AutoCropPanel.tsx` | Status, FPS, start/stop, switch camera, threshold, ClassSelector | ClassSelector | New |
+| ClassSelector | `web/src/components/ClassSelector.tsx` | Search, checklist, select all / clear | `COCO_CLASSES` | New |
+| CropGallery | `web/src/components/CropGallery.tsx` | Count, ZIP, delete all (DLG-01), card list, ZIP error display. Holds the UI state `zipping` / `zipError` (exception in 3-1) | GalleryCard, zip, download | New |
+| GalleryCard | `web/src/components/GalleryCard.tsx` | Thumbnail, label, time, individual download, delete | download, time | New |
+| StatusBanner | `web/src/components/StatusBanner.tsx` | Strip for information, warnings and errors (text comes from messages) | messages | New |
+| useDetectorWorker | `web/src/hooks/useDetectorWorker.ts` | Creates, initializes and terminates the Worker; tracks its status and dispatches messages | worker.ts | New |
+| useCameraStream | `web/src/hooks/useCameraStream.ts` | Gets, switches and stops the stream; classifies errors; counts cameras | cameraError | New |
+| useFrameLoop | `web/src/hooks/useFrameLoop.ts` | Assigns frameIds, keeps the bitmap, scales down for inference, sends one frame at a time, measures FPS | useDetectorWorker, detection | New |
+| useGallery | `web/src/hooks/useGallery.ts` | Gallery reducer (add/remove/clear) and release of Object URLs | — | New |
+| useBeforeUnload | `web/src/hooks/useBeforeUnload.ts` | Conditional registration of `beforeunload` | — | New |
+| Tracker | `web/src/lib/tracker.ts` | Simple IoU-based tracking (ACT-01) | detection | New |
+| detection | `web/src/lib/detection.ts` | IoU, clamping, filtering, coordinate conversion, inference size calculation | — | New |
+| crop | `web/src/lib/crop.ts` | Cropping and JPEG encoding | detection | New |
+| fileName | `web/src/lib/fileName.ts` | Generates file names and avoids duplicates | — | New |
+| zip | `web/src/lib/zip.ts` | Creates a ZIP (store) with fflate | fflate, fileName | New |
+| download | `web/src/lib/download.ts` | Downloads through `<a download>` | — | New |
+| cameraError | `web/src/lib/cameraError.ts` | Converts `getUserMedia` exceptions to error codes | — | New |
+| logger | `web/src/lib/logger.ts` | Console output with levels (3-3) | — | New |
+| time | `web/src/lib/time.ts` | `pad` (zero padding) and `formatClock` (HH:mm:ss). Shared by fileName and GalleryCard | — | New (added in review) |
+| autoCropStatus | `web/src/lib/autoCropStatus.ts` | `deriveAutoCropStatus` (pure function that derives AutoCropStatus in the priority order of 5-2) | — | New (added in review) |
+| cocoClasses | `web/src/lib/cocoClasses.ts` | `COCO_CLASSES` (same order and spelling as Rust `yolo/image_ops.rs`) | — | New |
+| constants | `web/src/constants.ts` | Parameters (5-1) | — | New |
+| messages | `web/src/messages.ts` | Display messages (5-3) | — | New |
+| vite-env | `web/src/vite-env.d.ts` | Types for `import.meta.env` (`vite/client`) | — | New |
+| types | `web/src/types.ts` | `Detection`, Worker message types, `GalleryItem` and others | — | Change |
+| worker | `web/src/worker.ts` | Passes frameId through, `error` responses | web/pkg/yolo_wasm | Change |
+| ImageDetector | `web/src/ImageDetector.tsx` | Existing. On `error`, clears `busy` and shows MSG-E01 for phase=init or MSG-E07 for detect. The error is cleared on a successful detection and when a new file is selected. Uses `useDetectorWorker` for the Worker. After a model switch, re-detects the displayed image once the model is ready. Tags each request with a frameId and, if another image is selected during detection, ignores responses for the previous image. `children` (BoundingBoxOverlay) is laid over the image inside `.image-frame` | useDetectorWorker | Changed (minor) |
+| DetectionCrops | `web/src/DetectionCrops.tsx` | Unchanged | — | None |
+| Camera | `web/src/Camera.tsx` | **Deleted** (split into CameraMode / CameraView / useFrameLoop) | — | Deleted |
 
-### 2-3. 型定義（`web/src/types.ts`）
+### 2-3. Type definitions (`web/src/types.ts`)
 
 ```ts
-export type Bbox = [number, number, number, number]; // x1,y1,x2,y2（0-1 正規化）
+export type Bbox = [number, number, number, number]; // x1,y1,x2,y2 (normalized 0-1)
 
-export interface Detection {            // Rust lib.rs の Detection と一致させる（変更なし）
+export interface Detection {            // must match Detection in Rust lib.rs (unchanged)
   bbox: Bbox;
   label: string;
   confidence: number;
 }
 
-// ---- Worker メッセージ ----
-export type ModelId = 'v8n' | '11n'; // Rust の Model::load と一致させる
+// ---- Worker messages ----
+export type ModelId = 'v8n' | '11n'; // must match Model::load in Rust
 
 export type WorkerRequest =
   | { type: 'init'; modelPath: string; modelType: ModelId }
@@ -441,7 +441,7 @@ export type WorkerResponse =
   | { type: 'detections'; frameId?: number; detections: Detection[]; inferenceMs?: number }
   | { type: 'error'; phase: 'init' | 'detect'; message: string; frameId?: number };
 
-// ---- 画面側 ----
+// ---- UI side ----
 export type FacingMode = 'environment' | 'user';
 export type WorkerStatus = 'loading' | 'ready' | 'error';
 export type AutoCropStatus = 'loading' | 'stopped' | 'running' | 'limit' | 'error';
@@ -451,7 +451,7 @@ export type CameraErrorCode =
 export interface PendingFrame {
   frameId: number;
   capturedAt: number;          // epoch ms
-  bitmap: ImageBitmap | null;  // 自動クロップ ON のときだけ
+  bitmap: ImageBitmap | null;  // only while auto-crop is ON
 }
 
 export interface GalleryItem {
@@ -473,33 +473,33 @@ export interface AutoCropSettings {
 }
 ```
 
-### 2-4. 主要な関数・フックの仕様
+### 2-4. Specifications of the main functions and hooks
 
 #### `lib/detection.ts`
 
-| 関数 | シグネチャ | 仕様 |
+| Function | Signature | Specification |
 | --- | --- | --- |
-| `clampBbox` | `(b: Bbox) => Bbox` | 各値を [0,1] に収める。x1>x2 / y1>y2 なら入れ替える |
-| `iou` | `(a: Bbox, b: Bbox) => number` | 交差面積 / 和集合面積。和集合が 0 なら 0 |
-| `filterTargets` | `(dets: Detection[], targets: ReadonlySet<string>, threshold: number) => Detection[]` | `targets.has(label) && confidence >= threshold` だけを残す。順序は保つ |
-| `toPixelRect` | `(b: Bbox, w: number, h: number) => { sx: number; sy: number; sw: number; sh: number }` | `clampBbox` 後、`sx = floor(x1*w)`, `sy = floor(y1*h)`, `sw = max(1, ceil(x2*w) − sx)`, `sh = max(1, ceil(y2*h) − sy)`。`sx+sw ≤ w` に収める（はみ出す場合は sx を詰める） |
-| `inferenceSize` | `(w: number, h: number) => { width: number; height: number }` | 長辺を `INFERENCE_LONG_SIDE`(640) にし、短辺を比率で四捨五入（最小 1）。w または h が 0 なら `{640, 480}` |
+| `clampBbox` | `(b: Bbox) => Bbox` | Clamps each value to [0,1]. Swaps them if x1>x2 / y1>y2 |
+| `iou` | `(a: Bbox, b: Bbox) => number` | Intersection area / union area. 0 if the union is 0 |
+| `filterTargets` | `(dets: Detection[], targets: ReadonlySet<string>, threshold: number) => Detection[]` | Keeps only items where `targets.has(label) && confidence >= threshold`. Order is preserved |
+| `toPixelRect` | `(b: Bbox, w: number, h: number) => { sx: number; sy: number; sw: number; sh: number }` | After `clampBbox`: `sx = floor(x1*w)`, `sy = floor(y1*h)`, `sw = max(1, ceil(x2*w) − sx)`, `sh = max(1, ceil(y2*h) − sy)`. Kept within `sx+sw ≤ w` (sx is moved back if it would overflow) |
+| `inferenceSize` | `(w: number, h: number) => { width: number; height: number }` | Sets the long side to `INFERENCE_LONG_SIDE` (640) and rounds the short side to keep the ratio (minimum 1). `{640, 480}` if w or h is 0 |
 
 #### `lib/tracker.ts`
 
 ```ts
 export class Tracker {
-  constructor(opts?: { iouThreshold?: number; maxMissed?: number }); // 既定 TRACK_IOU_THRESHOLD / TRACK_MAX_MISSED
-  update(dets: Detection[]): Detection[]; // ACT-01。新規出現の det を入力順で返す
-  prune(labels: ReadonlySet<string>): void; // labels にないクラスの track を消す（対象クラス変更時）
+  constructor(opts?: { iouThreshold?: number; maxMissed?: number }); // defaults: TRACK_IOU_THRESHOLD / TRACK_MAX_MISSED
+  update(dets: Detection[]): Detection[]; // ACT-01. Returns newly appeared dets in input order
+  prune(labels: ReadonlySet<string>): void; // removes tracks whose class is not in labels (when target classes change)
   reset(): void;
-  get size(): number;                      // テスト用
+  get size(): number;                      // for tests
 }
 ```
 
-- 割り当ては貪欲法（IoU 降順）。1 track に 1 det まで
-- `update([])` は全 track の `missedFrames` を増やすだけで、空配列を返す
-- 計算量 O(T×D log(T×D))。T, D は数十以下を想定
+- Assignment is greedy (descending IoU). At most one det per track
+- `update([])` only increments `missedFrames` on every track and returns an empty array
+- Complexity O(T×D log(T×D)). T and D are expected to be a few dozen at most
 
 #### `lib/crop.ts`
 
@@ -508,19 +508,19 @@ export interface CropResult { blob: Blob; width: number; height: number }
 export async function cropToJpeg(src: ImageBitmap, bbox: Bbox): Promise<CropResult>;
 ```
 
-- `toPixelRect(bbox, src.width, src.height)` で切り抜き範囲を決める
-- `typeof OffscreenCanvas !== 'undefined'` なら `OffscreenCanvas(sw, sh)` → `drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh)` → `convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY })`
-- ない場合は `document.createElement('canvas')` → `toBlob(cb, 'image/jpeg', JPEG_QUALITY)` を Promise にする
-- `getContext('2d')` が null、または Blob が null なら `CropError` を投げる
+- `toPixelRect(bbox, src.width, src.height)` determines the crop area
+- If `typeof OffscreenCanvas !== 'undefined'`: `OffscreenCanvas(sw, sh)` → `drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh)` → `convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY })`
+- Otherwise: `document.createElement('canvas')` → `toBlob(cb, 'image/jpeg', JPEG_QUALITY)` wrapped in a Promise
+- Throws `CropError` if `getContext('2d')` or the Blob is null
 
 #### `lib/fileName.ts`
 
-| 関数 | 仕様 | 例 |
+| Function | Specification | Example |
 | --- | --- | --- |
-| `formatTimestamp(d: Date, withMs: boolean)` | ローカル時刻で `YYYYMMDD-HHmmss`（withMs なら `-SSS` を付ける）。各桁はゼロ埋め | `20261204-153012-123` |
+| `formatTimestamp(d: Date, withMs: boolean)` | `YYYYMMDD-HHmmss` in local time (plus `-SSS` if withMs). Every part is zero-padded | `20261204-153012-123` |
 | `buildFileName(label, d, confidence)` | `` `${label.trim().replace(/\s+/g, '-')}_${formatTimestamp(d, true)}_${Math.round(confidence*100)}.jpg` `` | `cell-phone_20261204-153012-123_87.jpg` |
 | `buildZipName(d)` | `` `crops_${formatTimestamp(d, false)}.zip` `` | `crops_20261204-153012.zip` |
-| `dedupeFileNames(names: string[])` | 2回目以降の同名に、拡張子の前で `_2`, `_3`… を付ける。付けた結果がさらに重なる場合も番号を進めて一意にする | `a.jpg, a.jpg` → `a.jpg, a_2.jpg` |
+| `dedupeFileNames(names: string[])` | Adds `_2`, `_3`… before the extension from the second occurrence of a name on. If the result also collides, the number keeps increasing until it is unique | `a.jpg, a.jpg` → `a.jpg, a_2.jpg` |
 
 #### `lib/zip.ts`
 
@@ -531,8 +531,8 @@ export async function buildZip(items: readonly GalleryItem[]): Promise<Blob>;
 - `names = dedupeFileNames(items.map(i => i.fileName))`
 - `const bufs = await Promise.all(items.map(i => i.blob.arrayBuffer()))`
 - `zipSync({ [names[k]]: [new Uint8Array(bufs[k]), { level: 0, mtime: new Date(items[k].capturedAt) }] … }, { level: 0 })`
-- `new Blob([u8], { type: 'application/zip' })` を返す。`items` が空なら `Error` を投げる（UI 側で無効化済み）
-- 並び順はギャラリーの表示順（新しい順）
+- Returns `new Blob([u8], { type: 'application/zip' })`. Throws `Error` if `items` is empty (already disabled in the UI)
+- The order is the gallery's display order (newest first)
 
 #### `lib/download.ts`
 
@@ -540,8 +540,8 @@ export async function buildZip(items: readonly GalleryItem[]): Promise<Blob>;
 export function triggerDownload(src: Blob | string, fileName: string): void;
 ```
 
-- `src` が Blob なら `URL.createObjectURL` し、クリック後 `DOWNLOAD_REVOKE_DELAY_MS`（1000ms）で `revokeObjectURL` する。文字列（既存の Object URL）は解放しない
-- `<a href download>` を `document.body` に一時的に追加し、`click()` 後に取り除く
+- If `src` is a Blob, calls `URL.createObjectURL` and then `revokeObjectURL` `DOWNLOAD_REVOKE_DELAY_MS` (1000ms) after the click. Strings (existing Object URLs) are not released
+- Temporarily adds `<a href download>` to `document.body` and removes it after `click()`
 
 #### `lib/cameraError.ts`
 
@@ -549,13 +549,13 @@ export function triggerDownload(src: Blob | string, fileName: string): void;
 export function classifyCameraError(e: unknown): CameraErrorCode;
 ```
 
-| 入力 | 戻り値 |
+| Input | Return value |
 | --- | --- |
-| `navigator.mediaDevices?.getUserMedia` が未定義（非セキュアコンテキストなど）。呼び出し側で判定して直接このコードにする | `CAMERA_UNSUPPORTED` |
-| `DOMException.name` が `NotAllowedError` / `SecurityError` | `CAMERA_DENIED` |
+| `navigator.mediaDevices?.getUserMedia` is undefined (non-secure context etc.). The caller checks this and uses the code directly | `CAMERA_UNSUPPORTED` |
+| `DOMException.name` is `NotAllowedError` / `SecurityError` | `CAMERA_DENIED` |
 | `NotFoundError` / `OverconstrainedError` | `CAMERA_NOT_FOUND` |
 | `NotReadableError` / `AbortError` | `CAMERA_IN_USE` |
-| その他 | `CAMERA_UNKNOWN` |
+| Other | `CAMERA_UNKNOWN` |
 
 #### `hooks/useDetectorWorker.ts`
 
@@ -566,22 +566,22 @@ export interface DetectorHandlers {
 }
 export interface DetectorOptions {
   model: ModelId;
-  errorLimit?: number; // 既定は DETECT_ERROR_LIMIT
+  errorLimit?: number; // defaults to DETECT_ERROR_LIMIT
   onInferenceTime?: (ms: number) => void;
 }
 export function useDetectorWorker(options: DetectorOptions): {
   status: WorkerStatus;
-  detect(req: DetectRequest): void; // buffer を transfer して送る
+  detect(req: DetectRequest): void; // sends with the buffer transferred
   handlersRef: React.MutableRefObject<DetectorHandlers>;
 };
 ```
 
-- マウント時に Worker を作って `init` を送る。アンマウント時に `terminate()`
-- `model` が変わったら Worker を終了して作り直す。前のモデルの WASM メモリを解放し、処理中だった応答も届かないようにするため
-- status は対象の model と組で持つ。切り替え直後の描画から `loading` になり、準備前の Worker に `detect` を送らない
-- 画面に出す文言は status から決めるため、エラー文字列は返さない（詳細は logger に出す）
-- 検出失敗（`error` phase=detect）の連続回数をフック内で数え、`errorLimit`（既定 `DETECT_ERROR_LIMIT`）に達したら status=error にする。`detections` を受け取ったら 0 に戻す。ImageDetector は上限なしとし、画像ごとの失敗をモデルの失敗と扱わない
-- ハンドラーは ref で持ち、Worker の作り直しを起こさない（既存 `ImageDetector` の問題を避ける）
+- Creates the Worker and sends `init` on mount. `terminate()` on unmount
+- When `model` changes, the Worker is terminated and recreated. This frees the previous model's WASM memory and keeps responses still in progress from arriving
+- The status is held together with the model it belongs to. It reads `loading` from the very first render after a switch, so `detect` is never sent to a Worker that is not ready
+- The text shown on screen is derived from the status, so no error string is returned (details go to the logger)
+- The hook counts consecutive detection failures (`error` phase=detect) and sets status=error at `errorLimit` (default `DETECT_ERROR_LIMIT`). Receiving `detections` resets the count to 0. ImageDetector uses no limit, so a failure on one image is not treated as a model failure
+- Handlers are held in a ref so that changing them does not recreate the Worker (avoids the problem in the existing `ImageDetector`)
 
 #### `hooks/useCameraStream.ts`
 
@@ -590,14 +590,14 @@ export function useCameraStream(videoRef: React.RefObject<HTMLVideoElement>, onS
   facingMode: FacingMode;
   canSwitch: boolean;
   error: CameraErrorCode | null;
-  videoSize: { width: number; height: number } | null; // loadedmetadata 後の videoWidth/Height
+  videoSize: { width: number; height: number } | null; // videoWidth/Height after loadedmetadata
   switchCamera(): void;
 };
 ```
 
-- SEQ-04 のとおり。`generation` カウンタ（ref）で古い要求を捨てる
-- `switchCamera` は起動中（取得待ち）なら何もしない
-- アンマウント時に全トラックを `stop()` し、`video.srcObject = null` にする
+- As in SEQ-04. A `generation` counter (ref) discards older requests
+- `switchCamera` does nothing while starting (request pending)
+- On unmount, `stop()`s all tracks and sets `video.srcObject = null`
 
 #### `hooks/useFrameLoop.ts`
 
@@ -606,22 +606,22 @@ export function useFrameLoop(params: {
   videoRef: React.RefObject<HTMLVideoElement>;
   canvasRef: React.RefObject<HTMLCanvasElement>;
   worker: ReturnType<typeof useDetectorWorker>;
-  captureBitmapRef: React.MutableRefObject<boolean>; // 自動クロップ ON の最新値
-  onResult: (dets: Detection[], frame: PendingFrame) => void; // frame.bitmap の所有権は onResult に移る
+  captureBitmapRef: React.MutableRefObject<boolean>; // latest value of auto-crop ON
+  onResult: (dets: Detection[], frame: PendingFrame) => void; // ownership of frame.bitmap moves to onResult
 }): { fps: number };
 ```
 
-- `worker.status === 'ready'` になったらループを始め、アンマウントで `cancelAnimationFrame` し、`inFlight.bitmap?.close()` する
-- `sendFrame`（async）:
-  1. `video.readyState < HAVE_ENOUGH_DATA` または `videoWidth === 0` なら rAF で再試行する
-  2. `{width, height} = inferenceSize(video.videoWidth, video.videoHeight)`。canvas のサイズが違えば設定し直す
-  3. `captureBitmapRef.current` なら `bitmap = await createImageBitmap(video)`、`ctx.drawImage(bitmap, 0, 0, width, height)`。そうでなければ `ctx.drawImage(video, …)`
+- Starts the loop when `worker.status === 'ready'`. On unmount, calls `cancelAnimationFrame` and `inFlight.bitmap?.close()`
+- `sendFrame` (async):
+  1. If `video.readyState < HAVE_ENOUGH_DATA` or `videoWidth === 0`, retries with rAF
+  2. `{width, height} = inferenceSize(video.videoWidth, video.videoHeight)`. Resizes the canvas if its size differs
+  3. If `captureBitmapRef.current`: `bitmap = await createImageBitmap(video)`, `ctx.drawImage(bitmap, 0, 0, width, height)`. Otherwise `ctx.drawImage(video, …)`
   4. `getImageData` → `inFlight = { frameId, capturedAt, bitmap }` → `worker.detect({ frameId, … })`
-  5. 例外（`createImageBitmap` 失敗など）なら logger.warn、bitmap を close して rAF で再試行する
-- frameId の採番カウンタは ref に持ち、effect の再実行（StrictMode を含む）をまたいでも番号が重ならないようにする
-- `onDetections`: `frameId !== inFlight?.frameId` なら古い応答なので warn して**何もしない**（`inFlight` も次フレームの要求も変えない。ここで次フレームを要求するとループが二重になるため）。一致すれば `inFlight = null` にしてから `onResult(dets, frame)` を呼び（bitmap の所有権は onResult へ。例外時は close）、rAF で `sendFrame`
-- `onDetectError`: frameId が一致するときだけ SEQ-03 を行う（不一致は同様に無視）
-- FPS: 応答数を数え、`FPS_WINDOW_MS`（1000ms）ごとに `setFps(count * 1000 / 経過ms)` で更新する（state の更新は1秒に1回）
+  5. On an exception (`createImageBitmap` failing etc.), calls logger.warn, closes the bitmap and retries with rAF
+- The frameId counter is held in a ref so that numbers never repeat across effect re-runs (including StrictMode)
+- `onDetections`: if `frameId !== inFlight?.frameId`, the response is stale, so it warns and **does nothing** (neither `inFlight` nor the next frame request changes; requesting the next frame here would start a second loop). If it matches, sets `inFlight = null` and then calls `onResult(dets, frame)` (ownership of the bitmap moves to onResult; closed on an exception), then `sendFrame` through rAF
+- `onDetectError`: runs SEQ-03 only if the frameId matches (mismatches are ignored in the same way)
+- FPS: counts responses and updates every `FPS_WINDOW_MS` (1000ms) with `setFps(count * 1000 / elapsed ms)` (the state is updated once a second)
 
 #### `hooks/useGallery.ts`
 
@@ -631,20 +631,20 @@ type GalleryAction =
   | { type: 'remove'; id: string }
   | { type: 'clear' };
 
-// add アクションは { type: 'add'; item: GalleryItem; limit: number }（limit 必須）
-export function galleryReducer(state: readonly GalleryItem[], action: GalleryAction): GalleryItem[]; // 純粋関数（テスト対象）
+// the add action is { type: 'add'; item: GalleryItem; limit: number } (limit is required)
+export function galleryReducer(state: readonly GalleryItem[], action: GalleryAction): GalleryItem[]; // pure function (tested)
 export function useGallery(limit = GALLERY_LIMIT): {
   items: GalleryItem[];
-  count(): number; // 同期で件数を返す（まだ描画されていない追加も含む）
-  add(item: GalleryItem): boolean; // 上限またはアンマウント後なら追加せず objectUrl を解放して false
+  count(): number; // returns the count synchronously (including additions not rendered yet)
+  add(item: GalleryItem): boolean; // at the limit or after unmount, releases objectUrl without adding and returns false
   remove(id: string): void;
   clear(): void;
 };
 ```
 
-- `add` は先頭に追加する（新しい順）。**上限の判定は reducer だけで行う**（`state.length >= limit` なら同じ state を返す）。`useGallery.add` は reducer が state を変えなかったことで拒否を知り、Object URL を解放する
-- 一覧の正本は ref に持ち、state はその写しとする（`handleResult` が非同期のクロップ完了時に正しい件数を読むため）
-- Object URL の解放（副作用）は reducer の外、`add` / `remove` / `clear` の中と、アンマウント時の後片付けで行う
+- `add` inserts at the front (newest first). **Only the reducer checks the limit** (it returns the same state if `state.length >= limit`). `useGallery.add` learns of the rejection from the unchanged state and releases the Object URL
+- The authoritative list is held in a ref, and the state is a copy of it (so that `handleResult` reads the correct count when an asynchronous crop finishes)
+- Object URLs are released (a side effect) outside the reducer: in `add` / `remove` / `clear` and in the cleanup on unmount
 
 #### `hooks/useBeforeUnload.ts`
 
@@ -652,178 +652,178 @@ export function useGallery(limit = GALLERY_LIMIT): {
 export function useBeforeUnload(enabled: boolean): void;
 ```
 
-#### `components/CameraMode.tsx`（`handleResult` の仕様）
+#### `components/CameraMode.tsx` (specification of `handleResult`)
 
-- 持つ状態: `detections`、`settings`（enabled / targetClasses / threshold）、`limitNotice`、`cropError`
-- ref: `tracker = useRef(new Tracker())`、`settingsRef`（最新設定）、`pendingCropsRef`（処理中のクロップ数）、`captureBitmapRef`（= settings.enabled）
-- `handleResult(dets, frame)`: ACT-02 のとおり
-  - 残り枠 = `GALLERY_LIMIT − items.length − pendingCropsRef.current`。0 以下なら切り抜かず、bitmap を close する
-  - 各クロップの GalleryItem: `id = crypto.randomUUID()`、`fileName = buildFileName(label, new Date(frame.capturedAt), confidence)`、`objectUrl = URL.createObjectURL(blob)`
-  - `crypto.randomUUID` がない環境（非セキュアコンテキスト）は、そもそもカメラが使えないので考えない
+- State held: `detections`, `settings` (enabled / targetClasses / threshold), `limitNotice`, `cropError`
+- refs: `tracker = useRef(new Tracker())`, `settingsRef` (latest settings), `pendingCropsRef` (number of crops in progress), `captureBitmapRef` (= settings.enabled)
+- `handleResult(dets, frame)`: as in ACT-02
+  - Remaining slots = `GALLERY_LIMIT − items.length − pendingCropsRef.current`. If 0 or less, nothing is cropped and the bitmap is closed
+  - GalleryItem for each crop: `id = crypto.randomUUID()`, `fileName = buildFileName(label, new Date(frame.capturedAt), confidence)`, `objectUrl = URL.createObjectURL(blob)`
+  - Environments without `crypto.randomUUID` (non-secure contexts) are not considered, because the camera does not work there anyway
 - `canStart = worker.status === 'ready' && !camera.error && targetClasses.size > 0 && items.length < GALLERY_LIMIT`
-- `targetClasses` が変わったら `tracker.prune(targetClasses)` を呼ぶ
-- `items.length` が変わったら `onGalleryCountChange(items.length)`、`useBeforeUnload(items.length > 0)`
+- When `targetClasses` changes, calls `tracker.prune(targetClasses)`
+- When `items.length` changes, calls `onGalleryCountChange(items.length)` and `useBeforeUnload(items.length > 0)`
 - `isHighlighted(d) = settings.targetClasses.has(d.label) && d.confidence >= settings.threshold`
-- 状態表示は `deriveAutoCropStatus({ workerStatus, cameraFailed, limitReached, enabled })` で求める
-- `tracker.update` は新規出現をすべて追跡に登録する。そのうち残り枠を超えた分と切り抜きに失敗した分は、映り続けている間は再取得しない（要件 4-3 (1) で許容）
-- 再描画の抑制: 前回も今回も検出が空なら `setDetections` で前の配列を返して再描画しない。AutoCropPanel・ClassSelector・CropGallery・GalleryCard は `React.memo` にし、渡すコールバック（onToggle / onSelectedChange / onThresholdChange）は `useCallback` で参照を固定する
+- The displayed status comes from `deriveAutoCropStatus({ workerStatus, cameraFailed, limitReached, enabled })`
+- `tracker.update` registers every new appearance as a track. Those beyond the remaining slots and those whose crop failed are not captured again while they stay in view (allowed by requirement 4-3 (1))
+- Avoiding re-renders: if detections were empty both last time and this time, `setDetections` returns the previous array so nothing re-renders. AutoCropPanel, ClassSelector, CropGallery and GalleryCard use `React.memo`, and the callbacks passed to them (onToggle / onSelectedChange / onThresholdChange) keep a stable reference with `useCallback`
 
-### 2-5. 画面コンポーネントの構成
+### 2-5. Structure of the screen components
 
 ```
 App
-├─ header: タイトル / プライバシー表示（MSG-I01）/ モード切替
+├─ header: title / privacy notice (MSG-I01) / mode switch
 ├─ [mode=camera] CameraMode
-│   ├─ StatusBanner（モデル読み込み・カメラエラー・上限・クロップ/ZIP エラー）
+│   ├─ StatusBanner (model loading, camera error, limit, crop/ZIP error)
 │   ├─ .camera-layout
-│   │   ├─ .camera-wrapper（style: --ar = videoWidth/videoHeight）
-│   │   │   ├─ CameraView（video: object-fit contain / canvas: display none）
-│   │   │   └─ BoundingBoxOverlay（強調あり）
+│   │   ├─ .camera-wrapper (style: --ar = videoWidth/videoHeight)
+│   │   │   ├─ CameraView (video: object-fit contain / canvas: display none)
+│   │   │   └─ BoundingBoxOverlay (with highlighting)
 │   │   └─ AutoCropPanel
-│   │       ├─ 状態・FPS / 開始・停止 / カメラ切替
-│   │       ├─ しきい値スライダー
-│   │       └─ ClassSelector（<details> で折りたたみ。PC では初期で開く）
+│   │       ├─ status, FPS / start, stop / switch camera
+│   │       ├─ threshold slider
+│   │       └─ ClassSelector (collapsible with <details>; open by default on PC)
 │   └─ CropGallery → GalleryCard × N
-└─ [mode=image] ImageDetector + BoundingBoxOverlay + DetectionCrops（既存）
+└─ [mode=image] ImageDetector + BoundingBoxOverlay + DetectionCrops (existing)
 ```
 
-**レイアウト CSS（`App.css` に追加）**
+**Layout CSS (added to `App.css`)**
 
-- `.camera-layout`: `display: grid; gap: 1rem;`。`@media (min-width: 900px)` で `grid-template-columns: minmax(0, 640px) 320px;`
-- `.camera-wrapper`: `aspect-ratio: var(--ar, 4/3); width: min(100%, 640px, calc(70vh * var(--ar, 1.3333)));`。`video` は `object-fit: contain`
-- `.crop-grid`（既存）を流用。カード幅は 140px、サムネイルは `object-fit: contain; height: 120px`
-- 強調ボックス: 通常 `#00ff00`、強調 `#ff9800`（太さ 3px）
+- `.camera-layout`: `display: grid; gap: 1rem;`. With `@media (min-width: 900px)`, `grid-template-columns: minmax(0, 640px) 320px;`
+- `.camera-wrapper`: `aspect-ratio: var(--ar, 4/3); width: min(100%, 640px, calc(70vh * var(--ar, 1.3333)));`. `video` uses `object-fit: contain`
+- Reuses `.crop-grid` (existing). Cards are 140px wide; thumbnails use `object-fit: contain; height: 120px`
+- Boxes: normal `#00ff00`, highlighted `#ff9800` (3px thick)
 
-### 2-6. Rust 推論部（`rust/src/yolo/`）
+### 2-6. Rust inference code (`rust/src/yolo/`)
 
-| ファイル | 責務 |
+| File | Responsibility |
 | --- | --- |
-| `mod.rs` | `Model`（`V8` / `V11`）。`Model::load(model_type, weights)` と `detect` |
-| `blocks.rs` | 共通部品（ConvBlock、Bottleneck、C2f、SPPF、深さ方向畳み込み） |
-| `head.rs` | 検出ヘッド（DFL、アンカー、ボックスへの変換）。クラス分岐の構成だけがモデルで違う |
-| `image_ops.rs` | レターボックス（長辺 640、短辺は 32 の倍数まで余白を足す）、しきい値判定、NMS、`COCO_CLASSES` |
-| `v8.rs` / `v11.rs` | 各モデルの層の定義 |
+| `mod.rs` | `Model` (`V8` / `V11`). `Model::load(model_type, weights)` and `detect` |
+| `blocks.rs` | Shared blocks (ConvBlock, Bottleneck, C2f, SPPF, depthwise convolution) |
+| `head.rs` | Detection head (DFL, anchors, conversion to boxes). Only the structure of the class branch differs between models |
+| `image_ops.rs` | Letterboxing (long side 640, short side padded to a multiple of 32), threshold check, NMS, `COCO_CLASSES` |
+| `v8.rs` / `v11.rs` | Layer definitions of each model |
 
-- バッチ正規化はロード時に畳み込みへ統合し、推論時の計算を減らす
-- 深さ方向畳み込みは専用の実装を使う。Candle の CPU 版 `conv2d` はグループごとに別々の畳み込みを行うため、チャンネル数だけ繰り返すと遅い
-- 入力は正方形にせず、余白を最大ストライド 32 の倍数までに抑える。余白も計算量に含まれるため、16:9 の映像を 640×640 にすると約 4 割が無駄になる
-- SiLU は専用の近似計算を使う。Candle の実装は 1 要素ずつ `expf` を呼ぶため、推論時間の約 2 割を占めていた
-- SPPF の最大値プーリングは端の値を繰り返して余白を埋める。ゼロで埋めると負の値より大きくなり、Ultralytics の出力とずれる
+- Batch normalization is folded into the convolutions at load time to reduce work during inference
+- Depthwise convolution uses a custom implementation. Candle's CPU `conv2d` runs a separate convolution per group, which is slow when repeated for every channel
+- The input is not made square; padding is kept to a multiple of the largest stride, 32. Padding also costs computation, so turning 16:9 video into 640×640 wastes about 40%
+- SiLU uses a custom approximation. Candle's implementation calls `expf` for each element, which took about 20% of the inference time
+- SPPF max pooling pads by repeating the edge values. Zero padding would exceed negative values and make the output differ from Ultralytics
 
 ---
 
-## 3. 実装方針
+## 3. Implementation policy
 
-### 3-1. プロジェクト構成
+### 3-1. Project structure
 
 ```
 web/
 ├── public/
-│   ├── yolo11n.safetensors      # Git LFS（初期モデル）
-│   ├── yolov8n.safetensors      # Git LFS（既存）
-│   └── serve.json               # 新規: 本番ヘッダー（FILE-04）
+│   ├── yolo11n.safetensors      # Git LFS (default model)
+│   ├── yolov8n.safetensors      # Git LFS (existing)
+│   └── serve.json               # New: production headers (FILE-04)
 ├── src/
 │   ├── App.tsx / App.css / main.tsx
 │   ├── constants.ts / messages.ts / types.ts
 │   ├── worker.ts
-│   ├── ImageDetector.tsx / DetectionCrops.tsx   # 既存（SCR-02）
-│   ├── components/              # 表示（状態は props で受け取る。CameraMode だけがコンテナ）
-│   ├── hooks/                   # 副作用（Worker・カメラ・ループ・ギャラリー・beforeunload）
-│   └── lib/                     # 純粋関数・ブラウザ API の薄いラッパー（React に依存しない）
+│   ├── ImageDetector.tsx / DetectionCrops.tsx   # Existing (SCR-02)
+│   ├── components/              # Display (state comes in as props; only CameraMode is a container)
+│   ├── hooks/                   # Side effects (Worker, camera, loop, gallery, beforeunload)
+│   └── lib/                     # Pure functions and thin browser API wrappers (no React dependency)
 ├── tests/
-│   ├── unit/                    # vitest（lib/・hooks の reducer・components）
-│   └── e2e/                     # Playwright（偽カメラ）
-│       └── fixtures/            # 偽カメラ用の y4m 動画
+│   ├── unit/                    # vitest (lib/, reducers in hooks, components)
+│   └── e2e/                     # Playwright (fake camera)
+│       └── fixtures/            # y4m videos for the fake camera
 ├── vitest.config.ts
 └── playwright.config.ts
 ```
 
-**レイヤーの方針**
+**Layer policy**
 
-- `lib/` は React を import しない。DOM API を使うのは `crop` / `download` / `cameraError` だけ
-- `components/`（CameraMode 以外）は副作用を持たない。Worker・カメラ・タイマーを直接触らない。例外として、**利用者の操作をきっかけにした処理**（CropGallery の ZIP 作成とダウンロード、DLG-01 の `window.confirm`、GalleryCard の個別ダウンロード）と、その部品の中だけで使う表示状態（`zipping` / `zipError`）は持ってよい
-- `hooks/` が副作用の後片付け（terminate / stop / close / revoke / removeEventListener）を必ず持つ
-- `Camera.tsx` は削除する。`App.tsx` の `BoundingBoxOverlay` は `components/` に移す
+- `lib/` does not import React. Only `crop` / `download` / `cameraError` use DOM APIs
+- `components/` (except CameraMode) have no side effects and do not touch the Worker, camera or timers directly. As exceptions, they may hold **processing triggered by a user action** (ZIP creation and download in CropGallery, `window.confirm` for DLG-01, individual download in GalleryCard) and display state used only inside the component (`zipping` / `zipError`)
+- `hooks/` always own the cleanup of their side effects (terminate / stop / close / revoke / removeEventListener)
+- `Camera.tsx` is deleted. `BoundingBoxOverlay` in `App.tsx` moves to `components/`
 
-**依存の追加（`web/package.json`）**
+**Added dependencies (`web/package.json`)**
 
-| 区分 | パッケージ | 用途 |
+| Category | Package | Use |
 | --- | --- | --- |
-| dependencies | `fflate@^0.8` | ZIP 作成 |
-| devDependencies | `vitest`、`jsdom`、`@testing-library/react`、`@testing-library/jest-dom`、`@testing-library/user-event` | 単体・結合テスト |
-| devDependencies | `@playwright/test` | 総合テスト |
+| dependencies | `fflate@^0.8` | ZIP creation |
+| devDependencies | `vitest`, `jsdom`, `@testing-library/react`, `@testing-library/jest-dom`, `@testing-library/user-event` | Unit and integration tests |
+| devDependencies | `@playwright/test` | System tests |
 
-**scripts の追加**: `"test": "vitest run"`、`"test:e2e": "playwright test"`
+**Added scripts**: `"test": "vitest run"`, `"test:e2e": "playwright test"`
 
-### 3-2. エラー処理方針
+### 3-2. Error handling policy
 
-| エラー | 発生箇所 | 検知方法 | 対応 | 表示 |
+| Error | Where it occurs | How it is detected | Handling | Display |
 | --- | --- | --- | --- | --- |
-| モデル取得・ロード失敗 | worker `init` | `error` phase=init | status=error。自動クロップは開始できない | MSG-E01 |
-| 検出失敗 | worker `detect` | `error` phase=detect | そのフレームを捨てて続ける（SEQ-03）。連続 `DETECT_ERROR_LIMIT`（30）回なら status=error | 30回連続で MSG-E01 |
-| Worker 自体の例外 | Worker | `worker.onerror` | status=error | MSG-E01 |
-| カメラ非対応・拒否・なし・使用中 | `getUserMedia` | 例外 → `classifyCameraError` | 自動クロップ停止。SCR-02 へのリンクを出す | MSG-E02〜E05 |
-| 再生中にカメラが切れた | MediaStreamTrack | `track.onended` | `CAMERA_IN_USE` として扱う | MSG-E05 |
-| `createImageBitmap` 失敗 | useFrameLoop | 例外 | そのフレームを捨てて続ける | なし（warn ログ） |
-| 切り抜き・JPEG 化失敗 | crop | Promise reject | その1枚を捨てる（その物体は追跡中のため再試行しない。要件 4-3 (1) で許容）。続けて動く | MSG-W02（5秒で消える） |
-| 静止画の検出失敗・画像を開けない | ImageDetector | `error` phase=detect、`image.onerror` | 新しいファイルを選んだ時点で前の画像と結果を消す。busy を解除する。次の成功・新しいファイル選択で表示を消す | MSG-E07 |
-| ZIP 作成失敗（メモリ不足など） | zip | 例外 | ギャラリーは残す。再実行できる | MSG-E06 |
-| frameId の不一致 | useFrameLoop | 比較 | bitmap を close して次へ | なし（warn ログ） |
+| Model fetch or load failure | worker `init` | `error` phase=init | status=error. Auto-crop cannot be started | MSG-E01 |
+| Detection failure | worker `detect` | `error` phase=detect | Drops the frame and continues (SEQ-03). status=error after `DETECT_ERROR_LIMIT` (30) in a row | MSG-E01 after 30 in a row |
+| Exception in the Worker itself | Worker | `worker.onerror` | status=error | MSG-E01 |
+| Camera unsupported, denied, missing or in use | `getUserMedia` | Exception → `classifyCameraError` | Stops auto-crop. Shows a link to SCR-02 | MSG-E02 to E05 |
+| Camera disconnected during playback | MediaStreamTrack | `track.onended` | Treated as `CAMERA_IN_USE` | MSG-E05 |
+| `createImageBitmap` failure | useFrameLoop | Exception | Drops the frame and continues | None (warn log) |
+| Crop or JPEG encoding failure | crop | Promise reject | Drops that one image (the object is already tracked, so there is no retry; allowed by requirement 4-3 (1)). Keeps running | MSG-W02 (disappears after 5 seconds) |
+| Still-image detection failure / image cannot be opened | ImageDetector | `error` phase=detect, `image.onerror` | Clears the previous image and results as soon as a new file is selected. Clears busy. The message goes away on the next success or file selection | MSG-E07 |
+| ZIP creation failure (out of memory etc.) | zip | Exception | The gallery is kept. Can be retried | MSG-E06 |
+| frameId mismatch | useFrameLoop | Comparison | Close the bitmap and go on | None (warn log) |
 
-- **例外をそのまま画面に出さない**。画面には messages の文言を出し、詳細は logger に出す
-- 非同期処理（Promise）は必ず `catch` するか `allSettled` を使う。未処理の reject を残さない
-- 表示状態の優先度（StatusBanner に1つ出す）: E01 > E02〜E05 > W01 > W02 > E06（E06 はギャラリー内に別表示）
+- **Exceptions are never shown on screen as is**. The screen shows text from messages, and details go to the logger
+- Asynchronous work (Promises) always uses `catch` or `allSettled`. No unhandled rejections
+- Display priority (StatusBanner shows one): E01 > E02 to E05 > W01 > W02 > E06 (E06 is shown separately inside the gallery)
 
-### 3-3. ログ設計方針
+### 3-3. Logging policy
 
-サーバーログはない。ブラウザのコンソールにだけ出す（`lib/logger.ts`）。
+There are no server logs. Output goes only to the browser console (`lib/logger.ts`).
 
-**トレーシング**
+**Tracing**
 
-- サーバーリクエストの代わりに **frameId** を追跡キーにする。フレームに関わるログには必ず `frameId` を付ける
-- 形式: `[yolo-app] 2026-12-04T15:30:12.123Z WARN frame=1532 crop failed: <message>`
+- **frameId** is the tracing key instead of a server request. Logs about a frame always include `frameId`
+- Format: `[yolo-app] 2026-12-04T15:30:12.123Z WARN frame=1532 crop failed: <message>`
 
-**ログレベル**
+**Log levels**
 
-| レベル | `console` | 本番での出力 | 使う場面 | 誰が何をするか |
+| Level | `console` | Output in production | When to use | Who does what |
 | --- | --- | --- | --- | --- |
-| DEBUG | `console.debug` | 出さない（`import.meta.env.DEV` のときだけ） | トラッカーの新規判定、カメラ切替の詳細 | 開発者が調査に使う |
-| INFO | `console.info` | 出す | モデル準備完了、カメラ開始（facingMode・解像度）、ZIP 作成（件数・ms） | 不要 |
-| WARN | `console.warn` | 出す | 1フレームの検出失敗、frameId 不一致、クロップ失敗、`createImageBitmap` 失敗 | 頻発する報告があれば開発者が確認する |
-| ERROR | `console.error` | 出す | モデル初期化失敗、Worker 例外、カメラ取得失敗、ZIP 失敗 | 画面にも表示し、利用者に操作を促す。利用者から報告があれば開発者が再現を試みる |
+| DEBUG | `console.debug` | No (only when `import.meta.env.DEV`) | New appearances found by the tracker, details of camera switching | Developers use it for investigation |
+| INFO | `console.info` | Yes | Model ready, camera started (facingMode, resolution), ZIP created (count, ms) | Nothing needed |
+| WARN | `console.warn` | Yes | One failed detection frame, frameId mismatch, crop failure, `createImageBitmap` failure | Developers check if reports become frequent |
+| ERROR | `console.error` | Yes | Model initialization failure, Worker exception, camera failure, ZIP failure | Also shown on screen to prompt the user. Developers try to reproduce it if a user reports it |
 
-- サーバー監視・アラートはない（クライアント完結のため）
-- **出してはいけないもの**: 画像データ、Blob、Object URL、検出結果の一覧
-- 1フレームごとの INFO 以上のログは禁止（WARN は異常時だけなので可）
-- エラー時は `error.name`・`error.message`、取れる場合は `stack` を付ける
+- There is no server monitoring or alerting (everything runs on the client)
+- **Must never be logged**: image data, Blobs, Object URLs, lists of detection results
+- Per-frame logs at INFO or above are forbidden (WARN is fine because it only occurs on errors)
+- On errors, include `error.name`, `error.message` and, when available, `stack`
 
-### 3-4. 禁止事項
+### 3-4. Prohibited
 
-- メインスレッドで推論しない（必ず Worker 経由）
-- `detections` / `error` を受け取る前に次のフレームを送らない（同時処理は最大1フレーム）
-- フレームの `ArrayBuffer` をコピーしない（transfer で渡す）
-- **推論に使ったものと別のフレームから切り抜かない**（自動クロップ ON のときは必ず bitmap から推論用の画像を作る）
-- `ImageBitmap` / Object URL / MediaStream / Worker を解放しないまま捨てない
-- 画像・Blob を `fetch` / `XMLHttpRequest` / `sendBeacon` / WebSocket で扱わない。localStorage / sessionStorage / IndexedDB / Cookie / Cache API に書かない
-- 外部 CDN からスクリプト・スタイル・フォントを読み込まない
-- `Detection` 型を Rust / TS の片側だけ変更しない。`COCO_CLASSES` を `yolo/image_ops.rs` と違う順序・表記にしない
-- フレームループの中で毎フレーム React state を更新するのは `detections` と推論時間（ms に丸めた値）だけにする（FPS は1秒ごと）
-- 利用者の入力（検索文字列など）をファイル名に使わない
+- Do not run inference on the main thread (always go through the Worker)
+- Do not send the next frame before receiving `detections` / `error` (at most 1 frame in progress)
+- Do not copy a frame's `ArrayBuffer` (pass it by transfer)
+- **Do not crop from a different frame than the one used for inference** (while auto-crop is ON, always build the inference image from the bitmap)
+- Do not drop an `ImageBitmap` / Object URL / MediaStream / Worker without releasing it
+- Do not pass images or Blobs to `fetch` / `XMLHttpRequest` / `sendBeacon` / WebSocket. Do not write them to localStorage / sessionStorage / IndexedDB / cookies / Cache API
+- Do not load scripts, styles or fonts from an external CDN
+- Do not change the `Detection` type on only one side of Rust / TS. Do not give `COCO_CLASSES` a different order or spelling from `yolo/image_ops.rs`
+- Inside the frame loop, the only React state updated on every frame is `detections` and the inference time (rounded to ms). FPS is updated once a second
+- Do not use user input (search text etc.) in file names
 
 ---
 
-## 4. ストレージ物理設計
+## 4. Physical storage design
 
-永続ストレージはない。メモリ上の配置と配信ファイルを定める。
+There is no persistent storage. This section defines the in-memory layout and the served files.
 
-### 4-1. 配信ファイル
+### 4-1. Served files
 
-| ファイル | 配置 | サイズ目安 | キャッシュ |
+| File | Location | Approximate size | Cache |
 | --- | --- | --- | --- |
-| `yolo11n.safetensors` | `web/public/` → `/yolo11n.safetensors` | 5.3MB | ブラウザの HTTP キャッシュ |
-| `yolov8n.safetensors` | `web/public/` → `/yolov8n.safetensors` | 6.4MB | ブラウザの HTTP キャッシュ |
-| `yolo_wasm_bg.wasm` / JS | Vite バンドル（ハッシュ付き） | — | 長期キャッシュ |
-| `serve.json` | `web/public/` → `dist/serve.json` | 1KB 未満 | `serve` が読む（配信設定） |
+| `yolo11n.safetensors` | `web/public/` → `/yolo11n.safetensors` | 5.3MB | Browser HTTP cache |
+| `yolov8n.safetensors` | `web/public/` → `/yolov8n.safetensors` | 6.4MB | Browser HTTP cache |
+| `yolo_wasm_bg.wasm` / JS | Vite bundle (hashed) | — | Long-term cache |
+| `serve.json` | `web/public/` → `dist/serve.json` | Under 1KB | Read by `serve` (serving settings) |
 
 **`web/public/serve.json`**
 
@@ -844,221 +844,221 @@ web/
 }
 ```
 
-> 注意: HF Space は Space ページ内の iframe でアプリを表示する。`camera=(self)` と COEP によって iframe 内でカメラが使えなくなる可能性があるため、実装時に **HF Space 上で確認する**。使えない場合は `Permissions-Policy` を外す（直接 URL `*.hf.space` で開く案内も検討する）。
+> Note: HF Spaces show the app in an iframe inside the Space page. `camera=(self)` and COEP may stop the camera from working inside the iframe, so **check this on the HF Space** during implementation. If it does not work, remove `Permissions-Policy` (also consider pointing users to the direct URL `*.hf.space`).
 
-### 4-2. メモリ上の状態
+### 4-2. In-memory state
 
-| 状態 | 保持場所 | 物理形式 | 上限・制約 | 生成 | 破棄 |
+| State | Held in | Physical form | Limit / constraint | Created | Discarded |
 | --- | --- | --- | --- | --- | --- |
-| ギャラリー | `useGallery`（useReducer）+ ref | `GalleryItem[]`（新しい順） | `GALLERY_LIMIT` = 200 件 | クロップ完了時 | 削除・全削除・アンマウント（`revokeObjectURL`） |
-| クロップ画像 | `GalleryItem.blob` | `Blob`（image/jpeg） | 1件 ≈ 10〜300KB | `cropToJpeg` | ギャラリーから外れたとき（GC） |
-| 処理中フレーム | `useFrameLoop` ref | `PendingFrame` | 同時に1つ（＋クロップ中の bitmap） | `sendFrame` | `onResult` 側で `close()` |
-| 追跡 | `Tracker`（ref） | `Track[]` | 実質数十件 | `update` | 消失・`reset`・`prune` |
-| 設定 | `CameraMode` state + ref | `AutoCropSettings` | — | 初期値（5-1） | アンマウント |
-| モデル | WASM `thread_local! MODEL` | — | — | `init` | Worker の終了 |
+| Gallery | `useGallery` (useReducer) + ref | `GalleryItem[]` (newest first) | `GALLERY_LIMIT` = 200 items | When a crop finishes | Delete, delete all, unmount (`revokeObjectURL`) |
+| Crop image | `GalleryItem.blob` | `Blob` (image/jpeg) | About 10 to 300KB each | `cropToJpeg` | When removed from the gallery (GC) |
+| Frame in progress | `useFrameLoop` ref | `PendingFrame` | One at a time (+ bitmaps being cropped) | `sendFrame` | `close()` on the `onResult` side |
+| Tracks | `Tracker` (ref) | `Track[]` | A few dozen in practice | `update` | Disappearance, `reset`, `prune` |
+| Settings | `CameraMode` state + ref | `AutoCropSettings` | — | Initial values (5-1) | Unmount |
+| Model | WASM `thread_local! MODEL` | — | — | `init` | Worker terminated |
 
-**検索・索引（インデックス）**: ギャラリーは最大 200 件で、操作は「先頭に追加」「id で削除」「全件の表示・ZIP」だけなので、配列の線形探索（O(n)）で十分とし、`Map` などの索引は持たない。Tracker も同様に線形とする。
+**Search and indexes**: the gallery holds at most 200 items and only supports "add at the front", "delete by id" and "show all / ZIP all", so a linear array search (O(n)) is enough and no index such as a `Map` is kept. Tracker is linear as well.
 
-**制約（実装で守る不変条件）**
+**Constraints (invariants the implementation must keep)**
 
 - `items.length ≤ GALLERY_LIMIT`
-- `items` 内の `id` は一意。`objectUrl` は items にある間だけ有効
-- `threshold ∈ [THRESHOLD_MIN, THRESHOLD_MAX]`、`THRESHOLD_STEP` 刻み
+- `id` is unique within `items`. `objectUrl` is valid only while the entry is in items
+- `threshold ∈ [THRESHOLD_MIN, THRESHOLD_MAX]`, in steps of `THRESHOLD_STEP`
 - `targetClasses ⊆ COCO_CLASSES`
-- 同時に処理するフレームは最大1つ（`inFlight` が null でないときは送らない）
+- At most one frame is processed at a time (nothing is sent while `inFlight` is not null)
 
 ---
 
-## 5. 各種一覧
+## 5. Reference lists
 
-### 5-1. パラメータ一覧（`web/src/constants.ts`）
+### 5-1. Parameters (`web/src/constants.ts`)
 
-ビルド時の定数とする（環境変数は使わない）。
+These are build-time constants (no environment variables).
 
-| 定数名 | 値 | 説明 | 根拠 |
+| Constant | Value | Description | Basis |
 | --- | --- | --- | --- |
-| `MODELS` | `v8n`: YOLOv8n、`/yolov8n.safetensors`<br/>`11n`: YOLO11n、`/yolo11n.safetensors` | モデルごとの表示名と重みのパス | 要件 F-12 |
-| `DEFAULT_MODEL` | `'11n'` | 初期のモデル | v8n より速く、精度も高いため |
-| `INFERENCE_LONG_SIDE` | `640` | 推論用キャンバスの長辺（px） | 基本設計 2-3 |
-| `CAMERA_IDEAL_WIDTH` / `CAMERA_IDEAL_HEIGHT` | `1280` / `720` | `getUserMedia` の希望解像度（元解像度の切り抜き用） | 要件 4-3 (2) |
-| `DEFAULT_FACING_MODE` | `'environment'` | 初期のカメラ | 既存 |
-| `THRESHOLD_MIN` / `THRESHOLD_MAX` / `THRESHOLD_STEP` | `0.25` / `0.95` / `0.05` | しきい値の範囲と刻み | F-04 |
-| `THRESHOLD_DEFAULT` | `0.5` | しきい値の初期値 | F-04 |
-| `TRACK_IOU_THRESHOLD` | `0.3` | 同一物体とみなす IoU | 4-3 (1) |
-| `TRACK_MAX_MISSED` | `15` | 消失とみなす連続未検出フレーム数 | 4-3 (1) |
-| `GALLERY_LIMIT` | `200` | ギャラリーの上限 | F-11 |
-| `JPEG_QUALITY` | `0.92` | JPEG 品質 | 4-3 (2) |
-| `FPS_WINDOW_MS` | `1000` | FPS の計測間隔 | O-06 |
-| `DETECT_ERROR_LIMIT` | `30` | 連続検出失敗でエラー扱いにする回数 | 3-2 |
-| `DOWNLOAD_REVOKE_DELAY_MS` | `1000` | 一時 Object URL を解放するまでの時間 | 2-4 |
-| `TRANSIENT_MESSAGE_MS` | `5000` | 一時メッセージ（W02）の表示時間 | 3-2 |
-| `LAYOUT_BREAKPOINT_PX` | `900` | PC/スマホのレイアウト切り替え幅（CSS と一致させる） | 基本設計 2-3 |
-| （Rust 側・変更なし）conf / IoU | `0.25` / `0.45` | WASM 内の検出・NMS しきい値 | 既存 |
+| `MODELS` | `v8n`: YOLOv8n, `/yolov8n.safetensors`<br/>`11n`: YOLO11n, `/yolo11n.safetensors` | Display name and weights path for each model | Requirement F-12 |
+| `DEFAULT_MODEL` | `'11n'` | Default model | Faster and more accurate than v8n |
+| `INFERENCE_LONG_SIDE` | `640` | Long side of the inference canvas (px) | Basic design 2-3 |
+| `CAMERA_IDEAL_WIDTH` / `CAMERA_IDEAL_HEIGHT` | `1280` / `720` | Requested `getUserMedia` resolution (for full-resolution crops) | Requirement 4-3 (2) |
+| `DEFAULT_FACING_MODE` | `'environment'` | Initial camera | Existing |
+| `THRESHOLD_MIN` / `THRESHOLD_MAX` / `THRESHOLD_STEP` | `0.25` / `0.95` / `0.05` | Threshold range and step | F-04 |
+| `THRESHOLD_DEFAULT` | `0.5` | Initial threshold | F-04 |
+| `TRACK_IOU_THRESHOLD` | `0.3` | IoU at which objects count as the same | 4-3 (1) |
+| `TRACK_MAX_MISSED` | `15` | Consecutive undetected frames before an object counts as gone | 4-3 (1) |
+| `GALLERY_LIMIT` | `200` | Gallery limit | F-11 |
+| `JPEG_QUALITY` | `0.92` | JPEG quality | 4-3 (2) |
+| `FPS_WINDOW_MS` | `1000` | FPS measurement interval | O-06 |
+| `DETECT_ERROR_LIMIT` | `30` | Consecutive detection failures before it is treated as an error | 3-2 |
+| `DOWNLOAD_REVOKE_DELAY_MS` | `1000` | Time before a temporary Object URL is released | 2-4 |
+| `TRANSIENT_MESSAGE_MS` | `5000` | Display time of the temporary message (W02) | 3-2 |
+| `LAYOUT_BREAKPOINT_PX` | `900` | Width at which the layout switches between PC and phone (must match the CSS) | Basic design 2-3 |
+| (Rust side, unchanged) conf / IoU | `0.25` / `0.45` | Detection and NMS thresholds inside the WASM | Existing |
 
-### 5-2. コード一覧
+### 5-2. Codes
 
-#### Worker メッセージ種別
+#### Worker message types
 
-| type | 方向 | 説明 |
+| type | Direction | Description |
 | --- | --- | --- |
-| `init` | Main → Worker | 初期化要求 |
-| `ready` | Worker → Main | 初期化完了 |
-| `detect` | Main → Worker | 検出要求（frameId 任意） |
-| `detections` | Worker → Main | 検出結果（frameId を返す） |
-| `error` | Worker → Main | 失敗通知（phase: `init` / `detect`） |
+| `init` | Main → Worker | Initialization request |
+| `ready` | Worker → Main | Initialization finished |
+| `detect` | Main → Worker | Detection request (frameId optional) |
+| `detections` | Worker → Main | Detection results (returns the frameId) |
+| `error` | Worker → Main | Failure report (phase: `init` / `detect`) |
 
 #### WorkerStatus
 
-| 値 | 意味 |
+| Value | Meaning |
 | --- | --- |
-| `loading` | 初期化中 |
-| `ready` | 推論できる |
-| `error` | 初期化失敗、または検出が連続で失敗 |
+| `loading` | Initializing |
+| `ready` | Ready for inference |
+| `error` | Initialization failed, or detection failed repeatedly |
 
-#### AutoCropStatus（AutoCropPanel の状態表示）
+#### AutoCropStatus (status display in AutoCropPanel)
 
-| 値 | 条件（上から順に評価） | 表示 |
+| Value | Condition (evaluated from top to bottom) | Display |
 | --- | --- | --- |
-| `error` | WorkerStatus=error または カメラエラー | エラー |
-| `loading` | WorkerStatus=loading | モデル読み込み中 |
-| `limit` | `limitNotice` が true | 上限 |
-| `running` | `enabled` が true | ● 収集中 |
-| `stopped` | それ以外 | 停止中 |
+| `error` | WorkerStatus=error or a camera error | Error |
+| `loading` | WorkerStatus=loading | Model loading |
+| `limit` | `limitNotice` is true | Limit reached |
+| `running` | `enabled` is true | ● Collecting |
+| `stopped` | Otherwise | Stopped |
 
 #### CameraErrorCode
 
-| 値 | 原因 | メッセージ |
+| Value | Cause | Message |
 | --- | --- | --- |
-| `CAMERA_UNSUPPORTED` | `mediaDevices` が使えない（非 HTTPS・古いブラウザ） | MSG-E02 |
-| `CAMERA_DENIED` | 権限拒否 | MSG-E03 |
-| `CAMERA_NOT_FOUND` | カメラなし・条件に合うカメラなし | MSG-E04 |
-| `CAMERA_IN_USE` | 他アプリが使用中・切断 | MSG-E05 |
-| `CAMERA_UNKNOWN` | その他 | MSG-E05 |
+| `CAMERA_UNSUPPORTED` | `mediaDevices` is unavailable (not HTTPS, old browser) | MSG-E02 |
+| `CAMERA_DENIED` | Permission denied | MSG-E03 |
+| `CAMERA_NOT_FOUND` | No camera, or none that meets the conditions | MSG-E04 |
+| `CAMERA_IN_USE` | In use by another app, or disconnected | MSG-E05 |
+| `CAMERA_UNKNOWN` | Other | MSG-E05 |
 
 #### FacingMode
 
-| 値 | 意味 |
+| Value | Meaning |
 | --- | --- |
-| `environment` | 背面カメラ（初期値） |
-| `user` | 前面カメラ |
+| `environment` | Rear camera (initial value) |
+| `user` | Front camera |
 
-#### 検出ラベル
+#### Detection labels
 
-COCO-80 クラス名。正本は `rust/src/yolo/image_ops.rs` のラベル表で、`web/src/lib/cocoClasses.ts` の `COCO_CLASSES` はその写しとする（同じ順序・表記）。
+COCO-80 class names. The authoritative list is the label table in `rust/src/yolo/image_ops.rs`; `COCO_CLASSES` in `web/src/lib/cocoClasses.ts` is a copy of it (same order and spelling).
 
-### 5-3. メッセージ一覧（`web/src/messages.ts`）
+### 5-3. Messages (`web/src/messages.ts`)
 
-UI の言語は、既存画面（`Live Camera` / `Upload Image` / `Loading model…`）と HF Space の一般公開に合わせて**英語**とする。参考に日本語訳を付ける。
+The UI language is **English**, matching the existing screens (`Live Camera` / `Upload Image` / `Loading model…`) and the public release on the HF Space. A plain description is given for reference.
 
-本一覧の対象は **ID 付きのメッセージ**（状態・警告・エラー・確認）とする。ボタンのラベル（`Start auto-crop` など）や `Detecting…` のような部品内の短い表示は、各コンポーネントに直接書いてよい。
+This list covers **messages with an ID** (status, warning, error, confirmation). Button labels (`Start auto-crop` etc.) and short text inside a component such as `Detecting…` may be written directly in the component.
 
-| ID | 種別 | 表示内容（英語） | 日本語訳 | 表示タイミング |
+| ID | Type | Displayed text | Description | When shown |
 | --- | --- | --- | --- | --- |
-| MSG-I01 | 情報 | 🔒 All images are processed on your device and never uploaded. | 画像はすべて端末内で処理され、送信されません | ヘッダーに常に表示 |
-| MSG-I02 | 情報 | Loading model… | モデル読み込み中… | WorkerStatus=loading |
-| MSG-I03 | 情報 | Select at least one class to start auto-crop. | 自動クロップを始めるにはクラスを1つ以上選んでください | 対象0件で開始ボタンが無効なとき |
-| MSG-I04 | 情報 | Creating ZIP… | ZIP を作成中… | ZIP 作成中（ボタン内） |
-| MSG-I05 | 情報 | No crops yet. Start auto-crop and point the camera at a target. | まだ画像はありません。自動クロップを開始し、対象にカメラを向けてください | ギャラリー0件 |
-| MSG-W01 | 警告 | Gallery limit (200) reached. Auto-crop stopped. Download or delete images to continue. | 上限（200枚）に達したため自動クロップを停止しました。ダウンロードまたは削除してください | 上限到達 |
-| MSG-W02 | 警告 | Failed to crop an image. Continuing. | 画像の切り抜きに失敗しました。処理は続けます | クロップ失敗（5秒） |
-| MSG-E01 | エラー | Failed to load the model. Please reload the page. | モデルの読み込みに失敗しました。ページを再読み込みしてください | WorkerStatus=error |
-| MSG-E02 | エラー | Camera is not supported in this browser. Try Upload Image instead. | このブラウザではカメラを使えません。画像アップロードをお使いください | CAMERA_UNSUPPORTED |
-| MSG-E03 | エラー | Camera access was denied. Allow camera access in your browser settings, or try Upload Image. | カメラの使用が拒否されました。ブラウザの設定で許可するか、画像アップロードをお使いください | CAMERA_DENIED |
-| MSG-E04 | エラー | No camera found. Try Upload Image instead. | カメラが見つかりません。画像アップロードをお使いください | CAMERA_NOT_FOUND |
-| MSG-E05 | エラー | Could not start the camera. It may be in use by another app. | カメラを起動できません。他のアプリが使用中の可能性があります | CAMERA_IN_USE / CAMERA_UNKNOWN |
-| MSG-E07 | エラー | Detection failed for this image. Please try another image. | この画像の検出に失敗しました。別の画像をお試しください | 静止画の検出失敗（SCR-02） |
-| MSG-E06 | エラー | Failed to create the ZIP. Try deleting some images or downloading them individually. | ZIP を作成できませんでした。画像を減らすか、1枚ずつダウンロードしてください | ZIP 失敗 |
-| MSG-C01 | 確認 | Delete all {n} images? | {n} 枚をすべて削除しますか？ | 全削除（DLG-01） |
-| MSG-C02 | 確認 | Switching modes will discard {n} images in the gallery. Continue? | ギャラリーの {n} 枚は削除されます。切り替えますか？ | モード切替（DLG-03） |
+| MSG-I01 | Information | 🔒 All images are processed on your device and never uploaded. | Images are processed on the device and never sent anywhere | Always shown in the header |
+| MSG-I02 | Information | Loading model… | The model is being loaded | WorkerStatus=loading |
+| MSG-I03 | Information | Select at least one class to start auto-crop. | At least one class must be selected to start auto-crop | When the start button is disabled because there are 0 targets |
+| MSG-I04 | Information | Creating ZIP… | A ZIP is being created | During ZIP creation (inside the button) |
+| MSG-I05 | Information | No crops yet. Start auto-crop and point the camera at a target. | There are no images yet; start auto-crop and point the camera at a target | Gallery has 0 items |
+| MSG-W01 | Warning | Gallery limit (200) reached. Auto-crop stopped. Download or delete images to continue. | Auto-crop stopped at the limit (200 images); download or delete some | Limit reached |
+| MSG-W02 | Warning | Failed to crop an image. Continuing. | Cropping an image failed; processing continues | Crop failure (5 seconds) |
+| MSG-E01 | Error | Failed to load the model. Please reload the page. | The model could not be loaded; reload the page | WorkerStatus=error |
+| MSG-E02 | Error | Camera is not supported in this browser. Try Upload Image instead. | This browser cannot use the camera; use image upload instead | CAMERA_UNSUPPORTED |
+| MSG-E03 | Error | Camera access was denied. Allow camera access in your browser settings, or try Upload Image. | Camera use was denied; allow it in the browser settings or use image upload | CAMERA_DENIED |
+| MSG-E04 | Error | No camera found. Try Upload Image instead. | No camera was found; use image upload instead | CAMERA_NOT_FOUND |
+| MSG-E05 | Error | Could not start the camera. It may be in use by another app. | The camera could not be started; another app may be using it | CAMERA_IN_USE / CAMERA_UNKNOWN |
+| MSG-E07 | Error | Detection failed for this image. Please try another image. | Detection failed for this image; try another one | Still-image detection failure (SCR-02) |
+| MSG-E06 | Error | Failed to create the ZIP. Try deleting some images or downloading them individually. | The ZIP could not be created; reduce the number of images or download them one at a time | ZIP failure |
+| MSG-C01 | Confirmation | Delete all {n} images? | Asks whether to delete all {n} images | Delete all (DLG-01) |
+| MSG-C02 | Confirmation | Switching modes will discard {n} images in the gallery. Continue? | Warns that the {n} images in the gallery will be discarded and asks whether to switch | Mode switch (DLG-03) |
 
-- `beforeunload`（DLG-02）の文言はブラウザ固定のため定義しない
-- C01 / C02 の `{n}` は、1 のとき `1 image`、それ以外は `{n} images` と表示する
-- E02〜E05 には「Use Upload Image」ボタン（SCR-02 へ切り替え）を付ける
+- The text of `beforeunload` (DLG-02) is fixed by the browser, so it is not defined here
+- `{n}` in C01 / C02 is shown as `1 image` for 1 and `{n} images` otherwise
+- E02 to E05 come with a "Use Upload Image" button (switches to SCR-02)
 
 ---
 
-## 6. 外部インターフェース設計
+## 6. External interface design
 
-外部システムとの連携はない。利用するブラウザ API と、ビルド時の取得元を定める。
+There is no integration with external systems. This section defines the browser APIs used and the build-time download sources.
 
-### 6-1. カメラ（MediaDevices）
+### 6-1. Camera (MediaDevices)
 
-| 項目 | 内容 |
+| Item | Description |
 | --- | --- |
-| 呼び出し | `navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })` |
-| 台数確認 | 取得成功後に `enumerateDevices()` で `kind === 'videoinput'` を数える |
-| 前提 | セキュアコンテキスト（HTTPS または localhost） |
-| 呼び出しのタイミング | SCR-01 を表示したとき、カメラ切替のときだけ |
+| Call | `navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })` |
+| Counting cameras | After a stream is obtained, counts `kind === 'videoinput'` with `enumerateDevices()` |
+| Precondition | Secure context (HTTPS or localhost) |
+| When it is called | Only when SCR-01 is shown or the camera is switched |
 
-| エラー | 対応 |
+| Error | Handling |
 | --- | --- |
-| 例外 | `classifyCameraError` → 3-2 / 5-2 |
-| 解像度が ideal と違う | `videoWidth` / `videoHeight` から推論サイズ・切り抜き座標・表示比率を毎回計算するので影響しない |
-| `facingMode` が使えない（PC など） | `ideal` 指定なので既定のカメラになる。台数が1なら切替ボタンを出さない |
+| Exception | `classifyCameraError` → 3-2 / 5-2 |
+| Resolution differs from ideal | No effect, because the inference size, crop coordinates and display ratio are always calculated from `videoWidth` / `videoHeight` |
+| `facingMode` is not available (PCs etc.) | The default camera is used because it is an `ideal` constraint. With only one camera, the switch button is not shown |
 
-### 6-2. 画像処理（Canvas / ImageBitmap / OffscreenCanvas）
+### 6-2. Image processing (Canvas / ImageBitmap / OffscreenCanvas)
 
-| API | 用途 | 非対応時 |
+| API | Use | If unsupported |
 | --- | --- | --- |
-| `createImageBitmap(video)` | 元解像度フレームの保持 | 主要ブラウザは対応済み。失敗したらフレームを捨てる |
-| `OffscreenCanvas.convertToBlob` | JPEG 化 | `HTMLCanvasElement.toBlob` を使う |
-| `URL.createObjectURL` / `revokeObjectURL` | サムネイル・ダウンロード | — |
+| `createImageBitmap(video)` | Keeping the full-resolution frame | Supported by the major browsers. If it fails, the frame is dropped |
+| `OffscreenCanvas.convertToBlob` | JPEG encoding | Uses `HTMLCanvasElement.toBlob` |
+| `URL.createObjectURL` / `revokeObjectURL` | Thumbnails and downloads | — |
 
-### 6-3. ダウンロード
+### 6-3. Download
 
-| 項目 | 内容 |
+| Item | Description |
 | --- | --- |
-| 方法 | `<a href={objectUrl} download={fileName}>` の `click()` |
-| 注意 | iOS Safari では新しいタブでプレビューが開く場合がある（ブラウザの仕様として許容し、総合テストで動作を確認する） |
+| Method | `click()` on `<a href={objectUrl} download={fileName}>` |
+| Note | iOS Safari may open a preview in a new tab (accepted as browser behavior; checked in the system tests) |
 
-### 6-4. Hugging Face Hub（モデル重みの取得元）
+### 6-4. Hugging Face Hub (source of the model weights)
 
-| 項目 | 内容 |
+| Item | Description |
 | --- | --- |
-| 接続先 | `https://huggingface.co/lmz/candle-yolo-v8/resolve/main/yolov8n.safetensors` |
-| 利用タイミング | 開発環境の準備時だけ（実行時はアプリ自身が配信するファイルを使う） |
-| 認証 | 不要 |
-| 障害時 | Git LFS（`git lfs pull`）で取得する |
-| YOLO11n | Ultralytics の `yolo11n.pt` を `scripts/convert_yolo11.py` で変換する（ライセンス: AGPL-3.0） |
+| Endpoint | `https://huggingface.co/lmz/candle-yolo-v8/resolve/main/yolov8n.safetensors` |
+| When used | Only when setting up a development environment (at runtime the app uses the files it serves itself) |
+| Authentication | Nothing needed |
+| On failure | Get them through Git LFS (`git lfs pull`) |
+| YOLO11n | Converted from Ultralytics' `yolo11n.pt` with `scripts/convert_yolo11.py` (license: AGPL-3.0) |
 
 ---
 
-## 7. テスト方針の概要
+## 7. Test policy overview
 
-テストの仕様書は、後続の `unit-testing` / `integration-testing` / `system-testing` スキルで作る。ここでは範囲と道具だけを決める。
+The test specifications are written later with the `unit-testing` / `integration-testing` / `system-testing` skills. Only the scope and tools are decided here.
 
-| レベル | 実行手段 | 主な対象 | 方針 |
+| Level | Runner | Main targets | Principle |
 | --- | --- | --- | --- |
-| 単体 | vitest | `lib/detection`、`lib/tracker`、`lib/fileName`、`lib/zip`、`lib/cameraError`、`galleryReducer` | 純粋関数を境界値で確認する（IoU=0.3 ちょうど、missed=14/15、しきい値ちょうど、上限 199/200、名前の重複、ゼロ埋め、空白入りラベル）。`zip` は fflate の `unzipSync` で中身とファイル名を確認する |
-| 単体 | cargo-test | Rust（SiLU・深さ方向畳み込み・アンカー・前処理・後処理・両モデルの推論） | 両モデルの出力を Ultralytics の基準値と比べる。ネイティブターゲットで実行する（`docs/tests/unit/yolo.md`） |
-| 結合 | vitest + React Testing Library（jsdom） | ClassSelector、AutoCropPanel、CropGallery、CameraMode + Worker モック | Worker・`getUserMedia`・`createImageBitmap`・`OffscreenCanvas` はモックにする。frameId の対応付け、検出エラー後の継続、上限到達での停止、確認ダイアログ、Object URL の解放を確認する |
-| 総合 | Playwright（Chromium） | SCR-01 の一連の流れ | `--use-fake-ui-for-media-stream` `--use-fake-device-for-media-stream` `--use-file-for-fake-video-capture=tests/e2e/fixtures/*.y4m` で偽カメラを使う。クラス選択 → 開始 → ギャラリーに追加 → 個別DL / ZIP（`page.waitForEvent('download')`）→ 削除。カメラ拒否時の表示も確認する。本番ビルド（`npm run preview`）に対して実行する |
-| 手動 | 実機 | スマホ（iOS Safari / Android Chrome）、HF Space 上の動作 | カメラ切替、縦画面の表示、FPS 目標、iframe 内のカメラ権限（4-1 の注意）、ダウンロード動作 |
+| Unit | vitest | `lib/detection`, `lib/tracker`, `lib/fileName`, `lib/zip`, `lib/cameraError`, `galleryReducer` | Checks pure functions at boundary values (IoU exactly 0.3, missed=14/15, exactly at the threshold, limit 199/200, duplicate names, zero padding, labels with spaces). `zip` contents and file names are checked with fflate's `unzipSync` |
+| Unit | cargo-test | Rust (SiLU, depthwise convolution, anchors, preprocessing, post-processing, inference of both models) | Compares the output of both models with Ultralytics reference values. Runs on the native target (`docs/tests/unit/yolo.md`) |
+| Integration | vitest + React Testing Library (jsdom) | ClassSelector, AutoCropPanel, CropGallery, CameraMode + mocked Worker | The Worker, `getUserMedia`, `createImageBitmap` and `OffscreenCanvas` are mocked. Checks frameId matching, continuing after a detection error, stopping at the limit, confirmation dialogs and release of Object URLs |
+| System | Playwright (Chromium) | The whole SCR-01 flow | Uses a fake camera with `--use-fake-ui-for-media-stream` `--use-fake-device-for-media-stream` `--use-file-for-fake-video-capture=tests/e2e/fixtures/*.y4m`. Select classes → start → added to the gallery → individual download / ZIP (`page.waitForEvent('download')`) → delete. Also checks the display when the camera is denied. Runs against the production build (`npm run preview`) |
+| Manual | Real devices | Phones (iOS Safari / Android Chrome), behavior on the HF Space | Camera switching, portrait display, FPS targets, camera permission inside the iframe (note in 4-1), download behavior |
 
-- jsdom の `Blob` は `arrayBuffer()` を持たないため、`zip` の単体テストはファイル先頭の `// @vitest-environment node` で Node 環境に切り替えて実行する
-- Playwright は初回に `npx playwright install chromium` でブラウザを入れる
-- jsdom では `ImageBitmap` / `OffscreenCanvas` / 実際の JPEG 化が動かないので、`crop.ts` の画素レベルの確認は Playwright（実ブラウザ）で行う
-- 性能目標（要件 5-2-2）は、FPS 表示（O-06）と手動計測で確認する
+- jsdom's `Blob` has no `arrayBuffer()`, so the `zip` unit tests switch to the Node environment with `// @vitest-environment node` at the top of the file
+- For Playwright, install the browser the first time with `npx playwright install chromium`
+- `ImageBitmap` / `OffscreenCanvas` / real JPEG encoding do not work in jsdom, so pixel-level checks of `crop.ts` are done with Playwright (a real browser)
+- Performance targets (requirement 5-2-2) are checked with the FPS display (O-06) and manual measurement
 
 ---
 
-## 8. 基本設計との対応
+## 8. Mapping to the basic design
 
-| 基本設計 | 詳細設計 |
+| Basic design | Detailed design |
 | --- | --- |
-| M-01 対象クラス選択 | ClassSelector、`COCO_CLASSES`、`Tracker.prune` |
-| M-02 自動クロップ制御 | SEQ-05、AutoCropPanel、`canStart`、AutoCropStatus |
-| M-03 新規出現判定 | ACT-01、`Tracker`、`filterTargets` |
-| M-04 切り抜き・JPEG 化 | SEQ-02、ACT-02、`cropToJpeg`、`toPixelRect` |
-| M-05 しきい値設定 | AutoCropPanel、`THRESHOLD_*` |
-| M-06 ギャラリー | SEQ-06、`useGallery`、`galleryReducer`、CropGallery、GalleryCard |
-| M-07 ダウンロード | SEQ-06、`buildZip`、`triggerDownload`、`fileName` |
-| M-08 カメラ切り替え | SEQ-04、`useCameraStream` |
-| M-09 離脱警告 | SEQ-07、`useBeforeUnload` |
-| M-10 プライバシー表示 | App ヘッダー、MSG-I01 |
-| E-01 モデル初期化（エラー表示） | SEQ-01、`useDetectorWorker`、worker の `error` |
-| F-12 モデル切り替え | SEQ-01、2-6、ModelSelector、`useDetectorWorker`、`MODELS` |
-| DLG-01〜03 | SEQ-06 / SEQ-07、MSG-C01 / C02 |
-| 3-1 Worker メッセージ | 2-3 `WorkerRequest` / `WorkerResponse`、5-2 |
-| FILE-02〜04 | 2-4 `fileName` / `zip`、4-1 `serve.json` |
-| 7-1〜7-3 非機能設計 | 3-2 / 3-3 / 3-4、4-2、SEQ-03 |
+| M-01 Target class selection | ClassSelector, `COCO_CLASSES`, `Tracker.prune` |
+| M-02 Auto-crop control | SEQ-05, AutoCropPanel, `canStart`, AutoCropStatus |
+| M-03 New-appearance check | ACT-01, `Tracker`, `filterTargets` |
+| M-04 Cropping and JPEG encoding | SEQ-02, ACT-02, `cropToJpeg`, `toPixelRect` |
+| M-05 Threshold setting | AutoCropPanel, `THRESHOLD_*` |
+| M-06 Gallery | SEQ-06, `useGallery`, `galleryReducer`, CropGallery, GalleryCard |
+| M-07 Download | SEQ-06, `buildZip`, `triggerDownload`, `fileName` |
+| M-08 Camera switching | SEQ-04, `useCameraStream` |
+| M-09 Leave warning | SEQ-07, `useBeforeUnload` |
+| M-10 Privacy notice | App header, MSG-I01 |
+| E-01 Model initialization (error display) | SEQ-01, `useDetectorWorker`, `error` in the worker |
+| F-12 Model switching | SEQ-01, 2-6, ModelSelector, `useDetectorWorker`, `MODELS` |
+| DLG-01 to 03 | SEQ-06 / SEQ-07, MSG-C01 / C02 |
+| 3-1 Worker messages | 2-3 `WorkerRequest` / `WorkerResponse`, 5-2 |
+| FILE-02 to 04 | 2-4 `fileName` / `zip`, 4-1 `serve.json` |
+| 7-1 to 7-3 Non-functional design | 3-2 / 3-3 / 3-4, 4-2, SEQ-03 |

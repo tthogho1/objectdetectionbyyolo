@@ -1,84 +1,84 @@
-# タスクリスト: カメラ検出オブジェクトの自動クロップ機能
+# Task list: automatic cropping of objects detected by the camera
 
-作成日: 2026-12-05  
-ステータス: 完了
+Created: 2026-12-05  
+Status: Done
 
-## 機能概要
+## Feature summary
 
-Live Camera モードで、利用者が選んだ COCO クラス（複数可）の物体が**新しく現れるたびに**、元解像度のフレームから自動で切り抜いてギャラリーに集める。ギャラリーでは削除・個別ダウンロード・ZIP 一括ダウンロードができる。あわせて、信頼度しきい値の調整、前面/背面カメラの切り替え、離脱警告、上限管理、FPS 表示、プライバシー表示、本番のセキュリティヘッダーを実装する。Rust/WASM は変更しない。
+In Live Camera mode, **each time an object newly appears** in one of the COCO classes the user selected (one or more), it is cropped automatically from the full-resolution frame and collected in a gallery. The gallery supports deletion, individual download and bulk ZIP download. This work also adds an adjustable confidence threshold, front/rear camera switching, a leave warning, a gallery limit, an FPS display, a privacy notice and security headers for production. Rust/WASM is not changed.
 
-範囲: 要件 F-01〜F-11 と O-06（設計どおり全部）
+Scope: requirements F-01 to F-11 and O-06 (everything in the design)
 
-## 受け入れ条件
+## Acceptance criteria
 
-- `npm run build`（tsc の型検査 + vite build）が通る
-- `npm test`（vitest）の単体テストが通る
-- ローカル（`npm run dev`）で、カメラ → クラス選択 → 自動クロップ開始 → 新しく現れた物体がギャラリーに追加 → 個別DL / ZIP DL / 削除、の一連が動く
-- 既存の Upload Image モードが今までどおり動く
-- HF Space 上・実機スマホでの確認は別工程とする
+- `npm run build` (tsc type check + vite build) passes
+- The unit tests in `npm test` (vitest) pass
+- Locally (`npm run dev`), the whole flow works: camera → select classes → start auto-crop → newly appeared objects are added to the gallery → individual download / ZIP download / delete
+- The existing Upload Image mode works as before
+- Checks on the HF Space and on real phones are a separate step
 
-## タスク
+## Tasks
 
-### グループ1: 土台（並行実行可能）
-- [x] T1: 依存とスクリプトの追加（`web/package.json`: fflate、vitest、jsdom、Testing Library、@playwright/test、`test` / `test:e2e` スクリプト）、`vitest.config.ts` の作成
-- [x] T2: `web/public/serve.json` の追加（FILE-04 のヘッダー）
-- [x] T3: `web/src/types.ts` の拡張（Bbox、WorkerRequest / WorkerResponse、GalleryItem、PendingFrame、各種ステータス型）
-- [x] T4: `web/src/constants.ts`（5-1）と `web/src/messages.ts`（5-3）の作成
-- [x] T5: `web/src/lib/cocoClasses.ts`（`yolo.rs` と同じ順序・表記）と `web/src/lib/logger.ts` の作成
+### Group 1: Foundation (can run in parallel)
+- [x] T1: Add dependencies and scripts (`web/package.json`: fflate, vitest, jsdom, Testing Library, @playwright/test, and the `test` / `test:e2e` scripts) and create `vitest.config.ts`
+- [x] T2: Add `web/public/serve.json` (headers from FILE-04)
+- [x] T3: Extend `web/src/types.ts` (Bbox, WorkerRequest / WorkerResponse, GalleryItem, PendingFrame, status types)
+- [x] T4: Create `web/src/constants.ts` (5-1) and `web/src/messages.ts` (5-3)
+- [x] T5: Create `web/src/lib/cocoClasses.ts` (same order and spelling as `yolo.rs`) and `web/src/lib/logger.ts`
 
-### グループ2: Worker（T3 完了後）
-- [x] T6: `web/src/worker.ts` の変更（frameId の受け渡し、`error` 応答、未初期化時の応答）
-- [x] T7: `web/src/ImageDetector.tsx` の軽微な変更（`error` 受信で busy 解除・エラー表示）
+### Group 2: Worker (after T3)
+- [x] T6: Change `web/src/worker.ts` (pass frameId through, `error` responses, response when not initialized)
+- [x] T7: Minor changes to `web/src/ImageDetector.tsx` (on `error`, clear busy and show the error)
 
-### グループ3: 純粋関数（T3, T4 完了後・並行実行可能）
-- [x] T8: `web/src/lib/detection.ts`（clampBbox / iou / filterTargets / toPixelRect / inferenceSize）
-- [x] T9: `web/src/lib/tracker.ts`（Tracker: update / prune / reset）（T8 完了後）
-- [x] T10: `web/src/lib/fileName.ts`（formatTimestamp / buildFileName / buildZipName / dedupeFileNames）
-- [x] T11: `web/src/lib/zip.ts`（buildZip）（T10 完了後）
-- [x] T12: `web/src/lib/crop.ts`、`web/src/lib/download.ts`、`web/src/lib/cameraError.ts`
+### Group 3: Pure functions (after T3 and T4; can run in parallel)
+- [x] T8: `web/src/lib/detection.ts` (clampBbox / iou / filterTargets / toPixelRect / inferenceSize)
+- [x] T9: `web/src/lib/tracker.ts` (Tracker: update / prune / reset) (after T8)
+- [x] T10: `web/src/lib/fileName.ts` (formatTimestamp / buildFileName / buildZipName / dedupeFileNames)
+- [x] T11: `web/src/lib/zip.ts` (buildZip) (after T10)
+- [x] T12: `web/src/lib/crop.ts`, `web/src/lib/download.ts`, `web/src/lib/cameraError.ts`
 
-### グループ4: フック（T6, T8 完了後）
+### Group 4: Hooks (after T6 and T8)
 - [x] T13: `web/src/hooks/useDetectorWorker.ts`
 - [x] T14: `web/src/hooks/useCameraStream.ts`
-- [x] T15: `web/src/hooks/useFrameLoop.ts`（T13 完了後）
-- [x] T16: `web/src/hooks/useGallery.ts`（galleryReducer を含む）と `web/src/hooks/useBeforeUnload.ts`
+- [x] T15: `web/src/hooks/useFrameLoop.ts` (after T13)
+- [x] T16: `web/src/hooks/useGallery.ts` (including galleryReducer) and `web/src/hooks/useBeforeUnload.ts`
 
-### グループ5: 画面部品（T13〜T16 完了後）
-- [x] T17: `components/BoundingBoxOverlay.tsx`（App.tsx から移動・強調表示）、`components/StatusBanner.tsx`、`components/CameraView.tsx`
-- [x] T18: `components/ClassSelector.tsx`、`components/AutoCropPanel.tsx`
-- [x] T19: `components/GalleryCard.tsx`、`components/CropGallery.tsx`
-- [x] T20: `components/CameraMode.tsx`（フックの組み合わせ・handleResult・canStart・上限処理）
+### Group 5: UI components (after T13 to T16)
+- [x] T17: `components/BoundingBoxOverlay.tsx` (moved from App.tsx, with highlighting), `components/StatusBanner.tsx`, `components/CameraView.tsx`
+- [x] T18: `components/ClassSelector.tsx`, `components/AutoCropPanel.tsx`
+- [x] T19: `components/GalleryCard.tsx`, `components/CropGallery.tsx`
+- [x] T20: `components/CameraMode.tsx` (combines the hooks; handleResult, canStart, limit handling)
 
-### グループ6: 統合（T20 完了後）
-- [x] T21: `web/src/App.tsx` の変更（CameraMode への差し替え、プライバシー表示、DLG-03）と `web/src/Camera.tsx` の削除
-- [x] T22: `web/src/App.css` のレイアウト追加（camera-layout、縦横比、ギャラリー、パネル、バナー）
+### Group 6: Integration (after T20)
+- [x] T21: Change `web/src/App.tsx` (switch to CameraMode, privacy notice, DLG-03) and delete `web/src/Camera.tsx`
+- [x] T22: Add layout to `web/src/App.css` (camera-layout, aspect ratio, gallery, panel, banner)
 
-### グループ7: 確認（T21, T22 完了後）
-- [x] T23: lib と galleryReducer の最低限の単体テスト（vitest）を書いて実行する（正式なテスト仕様書はフェーズ6で作る）
-- [x] T24: `npm run build` と `npm test` を通し、ローカルで動作確認する（カメラ実機の確認は利用者に依頼）
+### Group 7: Checks (after T21 and T22)
+- [x] T23: Write and run minimal unit tests (vitest) for lib and galleryReducer (the formal test specifications are written in phase 6)
+- [x] T24: Get `npm run build` and `npm test` passing and check the app locally (the user is asked to check with a real camera)
 
-## 実施結果
+## Results
 
-- `npm run build` 成功、`npm test` 42 件成功
-- Chromium の偽カメラで確認済み：検出 → 元解像度の切り抜き → ギャラリー → 個別DL / ZIP DL → 削除 → DLG-03
-- コードレビュー（4観点並列）：1周目で承認（致命的・高 0 件）。中・低のうち軽微な6件を修正済み
-- テスト仕様書：単体 137 件・結合 54 件・総合 62 件（`docs/tests/`）
-- vitest（単体 + 結合の vitest ケース）：282 テストすべて成功（2周目）。1周目で実装バグ 3 件（`useCameraStream`：取得待ち中の切替、非対応時のログ、アンマウント時の srcObject 解除）を検出し、仕様に合わせて修正。ZIP テストのデータ不備 9 件は仕様書のサンプル値とテストを修正
+- `npm run build` succeeded; all 42 tests in `npm test` passed
+- Checked with Chromium's fake camera: detection → full-resolution crop → gallery → individual download / ZIP download → delete → DLG-03
+- Code review (4 viewpoints in parallel): approved in round 1 (0 critical or high). 6 of the minor medium and low findings were fixed
+- Test specifications: 137 unit, 54 integration and 62 system cases (`docs/tests/`)
+- vitest (unit cases + the integration cases that use vitest): all 282 tests passed (round 2). Round 1 found 3 implementation bugs (in `useCameraStream`: switching while a request is pending, logging when unsupported, and clearing srcObject on unmount), which were fixed to match the specification. For 9 ZIP tests with bad data, the sample values in the specification and the tests were corrected
 
-## 残課題
+## Remaining work
 
-- [ ] 実カメラ・実物でのローカル確認（利用者）
-- [ ] HF Space 上の確認（iframe 内のカメラ権限と `Permissions-Policy` / COEP の影響、詳細設計 4-1）、実機スマホ（iOS Safari / Android Chrome）
-- [ ] `npm audit` の警告への対応（既存の vite・vite-plugin-top-level-await・開発用依存。リリース前）
-- [ ] CSP ヘッダーの追加（`'wasm-unsafe-eval'`・`blob:` が必要。HF Space で動作確認しながら行う）
-- [ ] `CameraMode.handleResult` の分割（`useAutoCrop` など。結合テストは作成済み）
-- [ ] playwright のテスト 59 件（結合 9・総合 50）：テスト用の偽カメラ動画（y4m）の用意と `npx playwright install chromium` の後に実行
-- [ ] 手動テスト 14 件（実機スマホ・iOS Safari・HF Space・性能実測など）
-- [ ] 静止画モードの Worker 処理を `useDetectorWorker` に共通化する
-- [ ] ZIP 作成の非同期化（実測で UI の停止が問題になった場合）
-- [ ] favicon がない（コンソールに 404 が出る。既存）
+- [ ] Local check with a real camera and real objects (user)
+- [ ] Check on the HF Space (camera permission inside the iframe, and the effect of `Permissions-Policy` / COEP; detailed design 4-1) and on real phones (iOS Safari / Android Chrome)
+- [ ] Deal with the `npm audit` warnings (the existing vite, vite-plugin-top-level-await and development dependencies; before release)
+- [ ] Add a CSP header (needs `'wasm-unsafe-eval'` and `blob:`; to be done while checking behavior on the HF Space)
+- [ ] Split up `CameraMode.handleResult` (for example into `useAutoCrop`; the integration tests already exist)
+- [ ] 59 playwright tests (9 integration, 50 system): run after preparing the fake camera videos (y4m) and running `npx playwright install chromium`
+- [ ] 14 manual tests (real phones, iOS Safari, HF Space, performance measurements and so on)
+- [ ] Move the Worker handling of still-image mode into the shared `useDetectorWorker`
+- [ ] Make ZIP creation asynchronous (if measurements show that UI freezes are a problem)
+- [ ] There is no favicon (the console shows a 404; existing issue)
 
-## 参照ドキュメント
-- 要件定義: `docs/specs/requirements-definition.md`
-- 基本設計: `docs/specs/basic-design.md`
-- 詳細設計: `docs/specs/detailed-design.md`
+## Reference documents
+- Requirements: `docs/specs/requirements-definition.md`
+- Basic design: `docs/specs/basic-design.md`
+- Detailed design: `docs/specs/detailed-design.md`
