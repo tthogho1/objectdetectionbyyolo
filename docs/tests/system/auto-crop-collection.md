@@ -1,530 +1,530 @@
-# 総合テスト仕様書：自動クロップの収集フロー（クラス選択 → 自動クロップ → ギャラリーに集まる）
+# System test specification: auto-crop collection flow (select classes → auto-crop → images collect in the gallery)
 
-- 作成日: 2026-12-05
-- テストレベル: 総合（システム）
-- インプット: `docs/specs/requirements-definition.md`（F-01〜F-05、4-3、4-4）／画面の具体は `docs/specs/basic-design.md` 2章、文言は `docs/specs/detailed-design.md` 5-3
-- 関連ファイル: ギャラリー操作・ダウンロード・上限は `auto-crop-gallery-download.md`、環境・非機能は `auto-crop-environment.md`
+- Created: 2026-12-05
+- Test level: system
+- Input: `docs/specs/requirements-definition.md` (F-01 to F-05, 4-3, 4-4) / screen details are in `docs/specs/basic-design.md` chapter 2 and texts in `docs/specs/detailed-design.md` 5-3
+- Related files: gallery operations, downloads and the limit are in `auto-crop-gallery-download.md`; environment and non-functional tests are in `auto-crop-environment.md`
 
-## 1. テスト方針
+## 1. Test policy
 
-- 利用者が「Live Camera を開く → 対象クラスを選ぶ → 自動クロップを開始 → カメラを物体に向ける → 切り抜きがたまる」を通しで行えるかを、利用者が画面で見える事象で確認する。
-- 「新しく現れたときだけ1枚切り抜く」判定ルール（要件 4-3 (1)）を、物体が映り続ける・消える・再び現れる・同時に複数映る、の各場面で確認する。
-- 内部のトラッキング計算（IoU の値など）は単体テストで担保済みとし、ここでは利用者が見える枚数・内容だけを見る。
-- 画面の表示言語は英語（ボタン名は `Start auto-crop` 等）。本書では画面上の表記を `「 」` で示す。
-- 合否などの実行結果は本書に書かない。
+- Checks, through what the user sees on screen, that the user can go through "open Live Camera → select target classes → start auto-crop → point the camera at an object → crops accumulate".
+- Checks the rule "crop once only when an object newly appears" (requirement 4-3 (1)) in each situation: the object stays in view, disappears, reappears, or several are in view at once.
+- Internal tracking calculations (IoU values etc.) are covered by unit tests; here only the number and content of images the user sees are checked.
+- The UI is in English (buttons are named `Start auto-crop` etc.). Text on the screen is shown in quotation marks (`" "`).
+- Execution results such as pass/fail are not written in this document.
 
-## 2. テスト対象範囲と要件→ケース対応表（3ファイル共通）
+## 2. Scope and mapping from requirements to cases (shared by the 3 files)
 
-| 要件ID | 内容 | ケース |
+| Requirement ID | Description | Cases |
 | --- | --- | --- |
-| F-01 | 対象クラス選択 | ST-CROP-001, 002, 003, 004, ST-ENV-022 |
-| F-02 | 自動クロップの開始/停止 | ST-CROP-005, 006, 007, ST-GAL-019 |
-| F-03 | 新規出現の判定とクロップ | ST-CROP-001, 008〜012, 016 |
-| F-04 | 信頼度しきい値 | ST-CROP-013, 014, 015 |
-| F-05 | ギャラリー表示 | ST-CROP-001, ST-GAL-001, 002, ST-ENV-022 |
-| F-06 | 削除・選別 | ST-GAL-003〜006 |
-| F-07 | 個別ダウンロード | ST-GAL-007, 008, ST-CROP-017, ST-ENV-020 |
-| F-08 | ZIP 一括ダウンロード | ST-GAL-009〜012, ST-ENV-008, 020 |
-| F-09 | カメラ切り替え | ST-ENV-001, 002, 003 |
-| F-10 | 離脱警告 | ST-GAL-013〜016 |
-| F-11 | ギャラリー上限 | ST-GAL-017, 018, 019, ST-CROP-016 |
-| O-06 | 推論速度（FPS）表示 | ST-ENV-004, 005 |
-| 4-3 (2) | クロップ画像の品質 | ST-CROP-017, 018 |
-| 4-3 (3) | ファイル命名規則 | ST-GAL-007, 008, 009 |
-| 4-3 (4) | 対象外クラスのボックス表示 | ST-CROP-011 |
-| 4-4 | スコープ外（永続保存しない） | ST-GAL-020 |
-| 5-1 | 可用性（障害時の案内・サーバー非依存） | ST-ENV-009〜013 |
-| 5-2 | 性能目標 | ST-ENV-005〜008, 021 |
-| 5-3 | セキュリティ（送信しない・保存しない・同一オリジン） | ST-ENV-011, 014〜019 |
+| F-01 | Target class selection | ST-CROP-001, 002, 003, 004, ST-ENV-022 |
+| F-02 | Start/stop auto-crop | ST-CROP-005, 006, 007, ST-GAL-019 |
+| F-03 | New-appearance check and crop | ST-CROP-001, 008 to 012, 016 |
+| F-04 | Confidence threshold | ST-CROP-013, 014, 015 |
+| F-05 | Gallery display | ST-CROP-001, ST-GAL-001, 002, ST-ENV-022 |
+| F-06 | Delete / sort out | ST-GAL-003 to 006 |
+| F-07 | Individual download | ST-GAL-007, 008, ST-CROP-017, ST-ENV-020 |
+| F-08 | Bulk ZIP download | ST-GAL-009 to 012, ST-ENV-008, 020 |
+| F-09 | Camera switching | ST-ENV-001, 002, 003 |
+| F-10 | Leave warning | ST-GAL-013 to 016 |
+| F-11 | Gallery limit | ST-GAL-017, 018, 019, ST-CROP-016 |
+| O-06 | Inference speed (FPS) display | ST-ENV-004, 005 |
+| 4-3 (2) | Crop quality | ST-CROP-017, 018 |
+| 4-3 (3) | File naming rule | ST-GAL-007, 008, 009 |
+| 4-3 (4) | Box display for non-target classes | ST-CROP-011 |
+| 4-4 | Out of scope (no persistent storage) | ST-GAL-020 |
+| 5-1 | Availability (guidance on failure, no dependence on the server) | ST-ENV-009 to 013 |
+| 5-2 | Performance targets | ST-ENV-005 to 008, 021 |
+| 5-3 | Security (nothing sent, nothing stored, same origin) | ST-ENV-011, 014 to 019 |
 
-要件 O-01〜O-05 は「あると望ましい機能」で今回の検証対象外。
+Requirements O-01 to O-05 are "desirable functions" and are not verified this time.
 
-## 3. テスト環境方針
+## 3. Test environment policy
 
-- 自動（playwright）: Chromium。偽カメラ `--use-fake-device-for-media-stream`、`--use-fake-ui-for-media-stream`（権限ダイアログ自動許可）、`--use-file-for-fake-video-capture=<テスト動画>.y4m` を使う。アプリは本番ビルド（`npm run build` の後 `npm run preview`）に対して実行する。ダウンロードは download イベントで取得し、保存されたファイルの名前・中身を確認する。
-- 手動（manual）: 実機スマホ・PC の実カメラ、HF Space 上の本番、iOS Safari。
-- 偽カメラ動画は繰り返し再生される。動画の先頭に戻る瞬間に物体が消える・現れる動画を使うと、新規出現の判定を再現しやすい。
-- 利用者アカウントは無い（ログインなし）。後始末は不要（ギャラリーはブラウザのメモリのみで、ページを閉じると消える）。各ケースはブラウザを新しく開いた状態から始め、他ケースに依存しない。
+- Automated (playwright): Chromium. Uses the fake camera with `--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream` (grants the permission dialog automatically) and `--use-file-for-fake-video-capture=<test video>.y4m`. Runs against the production build (`npm run build`, then `npm run preview`). Downloads are captured with the download event, and the names and contents of the saved files are checked.
+- Manual: real cameras on phones and PCs, production on the HF Space, iOS Safari.
+- The fake camera video loops. Using a video in which the object disappears or appears when it returns to the start makes it easier to reproduce new appearances.
+- There are no user accounts (no login). No cleanup is needed (the gallery is only in browser memory and disappears when the page closes). Each case starts from a newly opened browser and does not depend on other cases.
 
-## 4. テストデータ方針
+## 4. Test data policy
 
-テスト用の偽カメラ動画（1280×720、y4m）。人物の顔など個人を特定できる映像は使わず、ライセンス上問題のない素材か自作の合成画像を使う。
+Fake camera videos for testing (1280×720, y4m). Footage that could identify a person, such as faces, is not used; the material has no license problems or is a synthetic image made for this purpose.
 
-| 動画名 | 内容 |
+| Video | Description |
 | --- | --- |
-| V-EMPTY | 検出対象が何も映らない背景だけ |
-| V-CUP-STAY | カップ1個が全編にわたり静止して映り続ける（信頼度が十分高い。大きく映す） |
-| V-CUP-CYCLE | 「カップなし 約1秒 → カップあり 約3秒 → カップなし 約3秒（15フレーム以上の消失）」の繰り返し |
-| V-CUP-GAP-SHORT | カップが約0.2秒だけ隠れてすぐ戻る（15フレーム未満の欠落）を含む |
-| V-TWO-CUPS | カップ2個が離れて同時に映り続ける |
-| V-MIXED | カップ、ボトル、人物（イラスト可）が同時に映る |
-| V-LOWCONF | 小さい・ぼやけた等で、信頼度が約0.3〜0.45 のカップが映る |
-| V-PHONE | 携帯電話（cell phone）が映る |
-| V-FIVE-CUPS-CYCLE | カップ5個が離れて映り、全員が同時に消えて現れる周期を繰り返す（上限200枚の到達用） |
+| V-EMPTY | Background only, with nothing detectable |
+| V-CUP-STAY | One cup stays still in view for the whole video (confidence is high enough; shown large) |
+| V-CUP-CYCLE | Repeats "no cup for about 1 second → cup for about 3 seconds → no cup for about 3 seconds (gone for 15 frames or more)" |
+| V-CUP-GAP-SHORT | Includes a moment where the cup is hidden for only about 0.2 seconds and comes right back (missing for fewer than 15 frames) |
+| V-TWO-CUPS | Two cups stay in view at the same time, apart from each other |
+| V-MIXED | A cup, a bottle and a person (an illustration is fine) in view at the same time |
+| V-LOWCONF | A cup with a confidence of about 0.3 to 0.45, for example because it is small or blurred |
+| V-PHONE | A cell phone is in view |
+| V-FIVE-CUPS-CYCLE | Five cups in view, apart from each other, that all disappear and reappear together in a repeating cycle (for reaching the limit of 200) |
 
-## 5. テストケース一覧
+## 5. Test case list
 
-## ST-CROP-001 対象クラスを選んでカメラを向けると切り抜きがギャラリーにたまる（主要シナリオ）
+## ST-CROP-001 Selecting target classes and pointing the camera collects crops in the gallery (main scenario)
 
 - **ID**: ST-CROP-001
-- **観点**: 正常系シナリオ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-01, F-02, F-03, F-05
+- **Aspect**: Normal scenario
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-01, F-02, F-03, F-05
 
-### 概要
-利用者が基本の流れを最初から最後まで行い、狙った物体の切り抜きがギャラリーに集まることを確認する。
+### Summary
+Checks that the user can follow the basic flow from start to finish and that crops of the intended object collect in the gallery.
 
-### 前提条件
-- 偽カメラ動画に V-CUP-CYCLE を使う。
-- アプリを開いた直後（画像アップロード画面が表示されている）。
+### Preconditions
+- Use V-CUP-CYCLE as the fake camera video.
+- The app has just been opened (the image upload screen is shown).
 
-### 手順
-1. 「Live Camera」ボタンを押す。
-2. 画面に「Loading model…」が出た後、カメラ映像と操作パネルが表示されるのを待つ。
-3. 対象クラスの一覧で「cup」にチェックを入れる。
-4. 「Start auto-crop」ボタンを押す。
-5. カップが現れるサイクルを2回分（約15秒）待つ。
+### Steps
+1. Press the "Live Camera" button.
+2. After "Loading model…" appears, wait for the camera video and control panel to be shown.
+3. Check "cup" in the target class list.
+4. Press the "Start auto-crop" button.
+5. Wait for two cycles of the cup appearing (about 15 seconds).
 
-### 期待結果
-- 手順3の後、対象クラスの見出しに選択数「1」が表示される。
-- 手順4の後、状態表示が「収集中」になり、ボタンが停止用の表示に変わる。
-- カップが現れるたびにギャラリーへ画像が1枚追加され、2回目のサイクル後のギャラリー件数は「2 / 200 枚」になる。
-- 各画像に、クラス名「cup」・信頼度（%）・取得時刻が表示されている。
-- 新しい画像ほど先頭（左上）に並ぶ。
+### Expected results
+- After step 3, the target class heading shows "1" selected.
+- After step 4, the status shows "● Collecting" and the button changes to its stop label.
+- One image is added to the gallery each time the cup appears, and after the 2nd cycle the gallery count is "2 / 200".
+- Each image shows the class name "cup", the confidence (%) and the capture time.
+- Newer images come first (top left).
 
 ---
 
-## ST-CROP-002 複数のクラスを選べて、選択数と選択状態が分かる
+## ST-CROP-002 Several classes can be selected, and the number and state of the selection are clear
 
 - **ID**: ST-CROP-002
-- **観点**: 正常系シナリオ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-01
+- **Aspect**: Normal scenario
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-01
 
-### 概要
-対象クラスを複数選択でき、選んだクラスと数が画面で分かる。
+### Summary
+Several target classes can be selected, and the screen shows which and how many.
 
-### 前提条件
-- 偽カメラ動画: V-MIXED。Live Camera を開き、モデル準備完了。
+### Preconditions
+- Fake camera video: V-MIXED. Live Camera is open and the model is ready.
 
-### 手順
-1. 対象クラス一覧を見て、「cup」「bottle」「person」を探す。
-2. 「cup」と「bottle」にチェックを入れる。
-3. 「bottle」のチェックを外す。
+### Steps
+1. Look at the target class list and find "cup", "bottle" and "person".
+2. Check "cup" and "bottle".
+3. Uncheck "bottle".
 
-### 期待結果
-- 一覧には COCO の80クラスが全て表示されている。
-- 手順2の後、見出しの選択数が「2」になり、2つにチェックが入っている。
-- 手順3の後、選択数が「1」になり、「cup」だけにチェックが残っている。
+### Expected results
+- The list shows all 80 COCO classes.
+- After step 2, the heading shows "2" selected and both are checked.
+- After step 3, "1" is shown and only "cup" remains checked.
 
 ---
 
-## ST-CROP-003 検索で絞り込み、全選択・全解除は表示中のクラスだけに効く
+## ST-CROP-003 During a search, select all / clear applies only to visible classes
 
 - **ID**: ST-CROP-003
-- **観点**: 業務ルール
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-01
+- **Aspect**: Business rule
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-01
 
-### 概要
-検索欄で絞り込んでいる間の「全選択」「全解除」が、見えているクラスだけに作用する。
+### Summary
+"Select all" and "Clear" during a search act only on the classes in view.
 
-### 前提条件
-- Live Camera を開いた直後。対象クラスは未選択。
+### Preconditions
+- Live Camera has just been opened. No target classes selected.
 
-### 手順
-1. 検索欄に「ph」と入力し、一覧が絞り込まれるのを確認する。表示されたクラスの数を控える（N 個）。
-2. 「全選択」ボタンを押す。
-3. 検索欄を空にして全クラス表示に戻し、選択数を確認する。
-4. 再び検索欄に「ph」を入力し、「全解除」ボタンを押す。
-5. 検索欄を空にして、選択数を確認する。
+### Steps
+1. Type "ph" in the search box and check that the list is filtered. Note the number of classes shown (N).
+2. Press the "Select all" button.
+3. Empty the search box to show all classes again and check the number selected.
+4. Type "ph" in the search box again and press the "Clear" button.
+5. Empty the search box and check the number selected.
 
-### 期待結果
-- 手順1で、名前に「ph」を含むクラス（cell phone など）だけが表示される。
-- 手順3で選択数が N になり、それ以外のクラスは未選択のまま。
-- 手順5で選択数が「0」になる。
+### Expected results
+- In step 1, only classes with "ph" in their name (cell phone etc.) are shown.
+- In step 3, the number selected is N and all other classes are still unselected.
+- In step 5, the number selected is "0".
 
 ---
 
-## ST-CROP-004 全選択・全解除ができる
+## ST-CROP-004 Select all and clear work
 
 - **ID**: ST-CROP-004
-- **観点**: 境界・大量データ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-01
+- **Aspect**: Boundary / large data
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-01
 
-### 概要
-80クラスすべての選択・解除が1操作でできる。
+### Summary
+All 80 classes can be selected or cleared in one operation.
 
-### 前提条件
-- Live Camera を開いた直後。検索欄は空。
+### Preconditions
+- Live Camera has just been opened. The search box is empty.
 
-### 手順
-1. 「全選択」ボタンを押す。
-2. 「全解除」ボタンを押す。
+### Steps
+1. Press the "Select all" button.
+2. Press the "Clear" button.
 
-### 期待結果
-- 手順1の後、選択数が「80」になり、すべてのチェックが入る。
-- 手順2の後、選択数が「0」になり、チェックがすべて外れる。
+### Expected results
+- After step 1, the number selected is "80" and everything is checked.
+- After step 2, the number selected is "0" and everything is unchecked.
 
 ---
 
-## ST-CROP-005 自動クロップを停止しても検出ボックスは出続け、再開できる
+## ST-CROP-005 Detection boxes continue after auto-crop is stopped, and it can be restarted
 
 - **ID**: ST-CROP-005
-- **観点**: 状態遷移の整合
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-02
+- **Aspect**: State transition consistency
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-02
 
-### 概要
-停止（OFF）にしても検出とボックス表示は止まらず、切り抜きだけが止まる。
+### Summary
+Stopping (OFF) does not stop detection or the boxes; only cropping stops.
 
-### 前提条件
-- 偽カメラ動画 V-CUP-CYCLE。Live Camera を開き、「cup」を選択して自動クロップを開始済み。ギャラリーに1枚以上ある。
+### Preconditions
+- Fake camera video V-CUP-CYCLE. Live Camera is open, "cup" is selected and auto-crop has been started. The gallery has at least 1 image.
 
-### 手順
-1. 現在のギャラリー件数を控える。
-2. 停止ボタンを押す。
-3. カップが現れるサイクルを2回分（約15秒）待つ。
-4. 「Start auto-crop」ボタンを押し、サイクルを1回待つ。
+### Steps
+1. Note the current gallery count.
+2. Press the stop button.
+3. Wait for two cycles of the cup appearing (about 15 seconds).
+4. Press the "Start auto-crop" button and wait for one cycle.
 
-### 期待結果
-- 手順2の後、状態表示が「停止中」になる。
-- 手順3の間、映像上のカップには検出ボックスが表示され続けるが、ギャラリー件数は手順1から増えない。
-- 手順4の後、状態が「収集中」に戻り、新しい画像が追加される。
+### Expected results
+- After step 2, the status shows "Stopped".
+- During step 3, the cup in the video still gets a detection box, but the gallery count does not grow from step 1.
+- After step 4, the status returns to "● Collecting" and a new image is added.
 
 ---
 
-## ST-CROP-006 対象クラスが0件のときは開始できず、理由が表示される
+## ST-CROP-006 With 0 target classes, auto-crop cannot start and the reason is shown
 
 - **ID**: ST-CROP-006
-- **観点**: 入力エラー提示
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-02, F-01
+- **Aspect**: Input error display
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-02, F-01
 
-### 概要
-対象クラスを選んでいないと自動クロップを始められず、何をすればよいか分かる。
+### Summary
+Auto-crop cannot be started without selecting a target class, and it is clear what to do.
 
-### 前提条件
-- Live Camera を開き、モデル準備完了。対象クラスは未選択。
+### Preconditions
+- Live Camera is open and the model is ready. No target classes selected.
 
-### 手順
-1. 「Start auto-crop」ボタンの状態を確認する。
-2. ボタンを押そうとする。
-3. 「cup」にチェックを入れる。
+### Steps
+1. Check the state of the "Start auto-crop" button.
+2. Try to press the button.
+3. Check "cup".
 
-### 期待結果
-- 手順1でボタンが押せない（無効の）表示になっており、「Select at least one class to start auto-crop.」が表示されている。
-- 手順2で何も起きない（収集中にならない）。
-- 手順3の後、ボタンが押せる状態になり、案内文が消える。
+### Expected results
+- In step 1, the button looks unavailable (disabled) and "Select at least one class to start auto-crop." is shown.
+- In step 2, nothing happens (it does not start collecting).
+- After step 3, the button becomes available and the message disappears.
 
 ---
 
-## ST-CROP-007 モデル準備中は開始できない
+## ST-CROP-007 Cannot start while the model is loading
 
 - **ID**: ST-CROP-007
-- **観点**: 状態遷移の整合
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-02
+- **Aspect**: State transition consistency
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-02
 
-### 概要
-モデルの読み込みが終わる前は自動クロップを始められない。
+### Summary
+Auto-crop cannot be started before the model has finished loading.
 
-### 前提条件
-- モデルファイルの配信を意図的に遅らせる（数秒の遅延を入れる）。
+### Preconditions
+- Delay delivery of the model file on purpose (add a few seconds).
 
-### 手順
-1. 「Live Camera」ボタンを押す。
-2. モデル読み込み中に対象クラスを選び、「Start auto-crop」ボタンの状態を確認する。
-3. 読み込み完了を待つ。
+### Steps
+1. Press the "Live Camera" button.
+2. While the model is loading, select a target class and check the state of the "Start auto-crop" button.
+3. Wait for loading to finish.
 
-### 期待結果
-- 手順2で状態表示が「Loading model…」で、開始ボタンは押せない。
-- 手順3の後、状態が「停止中」に変わり、ボタンが押せるようになる。
+### Expected results
+- In step 2, the status shows "Loading model…" and the start button cannot be pressed.
+- After step 3, the status changes to "Stopped" and the button can be pressed.
 
 ---
 
-## ST-CROP-008 映り続けている同じ物体は何度も切り抜かない
+## ST-CROP-008 The same object staying in view is not cropped repeatedly
 
 - **ID**: ST-CROP-008
-- **観点**: 業務ルール
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-03
+- **Aspect**: Business rule
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-03
 
-### 概要
-同じ物体が映り続けても、切り抜きは最初の1枚だけ。
+### Summary
+Even if the same object stays in view, only the first crop is made.
 
-### 前提条件
-- 偽カメラ動画 V-CUP-STAY。Live Camera を開き「cup」を選択済み。
+### Preconditions
+- Fake camera video V-CUP-STAY. Live Camera is open and "cup" is selected.
 
-### 手順
-1. 「Start auto-crop」を押す。
-2. そのまま約30秒、カメラ映像を見続ける。
+### Steps
+1. Press "Start auto-crop".
+2. Keep watching the camera video for about 30 seconds.
 
-### 期待結果
-- ギャラリー件数は「1 / 200 枚」のまま増えない。
-- 映像上のカップには検出ボックスが出続けている。
+### Expected results
+- The gallery count stays at "1 / 200" and does not grow.
+- The detection box stays on the cup in the video.
 
 ---
 
-## ST-CROP-009 物体が消えたあと再び現れたら新しく1枚切り抜き、短い欠落では増えない
+## ST-CROP-009 An object that disappears and reappears is cropped once more, and short gaps add nothing
 
 - **ID**: ST-CROP-009
-- **観点**: 業務ルール
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-03
+- **Aspect**: Business rule
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-03
 
-### 概要
-一定時間（15フレーム）見えなくなった物体が戻ったら新規出現として扱い、ごく短い欠落では増えない。
+### Summary
+An object that returns after being out of view for a set time (15 frames) counts as a new appearance, while a very short gap adds nothing.
 
-### 前提条件
-- 「cup」を選択。2回に分けて実施する（各回ブラウザを新しく開く）。
+### Preconditions
+- "cup" selected. Run in two parts (open a new browser for each).
 
-### 手順
-1. 偽カメラ動画 V-CUP-CYCLE で自動クロップを開始し、カップが「現れて消える」サイクルを3回見届ける。ギャラリー件数を確認する。
-2. ブラウザを開き直し、偽カメラ動画 V-CUP-GAP-SHORT で自動クロップを開始し、約20秒（短い欠落が何度か起きる時間）見届ける。ギャラリー件数を確認する。
+### Steps
+1. Start auto-crop with the fake camera video V-CUP-CYCLE and watch three cycles of the cup appearing and disappearing. Check the gallery count.
+2. Reopen the browser, start auto-crop with the fake camera video V-CUP-GAP-SHORT and watch for about 20 seconds (long enough for several short gaps). Check the gallery count.
 
-### 期待結果
-- 手順1で、ギャラリー件数がサイクルの回数と同じ「3」になる（現れるたびに1枚）。
-- 手順2で、短い隠れ（約0.2秒）の後に戻ってもギャラリー件数は「1」のまま増えない。
+### Expected results
+- In step 1, the gallery count is "3", the same as the number of cycles (one per appearance).
+- In step 2, the gallery count stays at "1" even when the cup returns after being briefly hidden (about 0.2 seconds).
 
 ---
 
-## ST-CROP-010 同じクラスの物体が同時に複数映ったら、それぞれ1枚ずつ切り抜く
+## ST-CROP-010 When several objects of the same class are in view at once, each is cropped once
 
 - **ID**: ST-CROP-010
-- **観点**: 業務ルール
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-03
+- **Aspect**: Business rule
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-03
 
-### 概要
-カップが2個同時に映ったときは、別々の物体として1枚ずつ切り抜く。
+### Summary
+When two cups are in view at once, they are cropped once each as separate objects.
 
-### 前提条件
-- 偽カメラ動画 V-TWO-CUPS。「cup」を選択済み。
+### Preconditions
+- Fake camera video V-TWO-CUPS. "cup" is selected.
 
-### 手順
-1. 「Start auto-crop」を押す。
-2. 約15秒待つ。
+### Steps
+1. Press "Start auto-crop".
+2. Wait about 15 seconds.
 
-### 期待結果
-- ギャラリー件数が「2 / 200 枚」になり、その後増えない。
-- 2枚の画像はそれぞれ別のカップが写っている。
+### Expected results
+- The gallery count becomes "2 / 200" and does not grow after that.
+- The two images show different cups.
 
 ---
 
-## ST-CROP-011 対象外クラスは切り抜かれないが、ボックスは全クラス分表示される
+## ST-CROP-011 Non-target classes are not cropped, but boxes are shown for all classes
 
 - **ID**: ST-CROP-011
-- **観点**: 業務ルール
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-03, 4-3 (4)
+- **Aspect**: Business rule
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-03, 4-3 (4)
 
-### 概要
-選んでいないクラスは切り抜かれない。映像上のボックスは全クラスに出る（対象クラスは色が変わる）。
+### Summary
+Classes that are not selected are not cropped. Boxes in the video appear for all classes (target classes have a different color).
 
-### 前提条件
-- 偽カメラ動画 V-MIXED（カップ、ボトル、人物が映る）。対象クラスは「cup」だけを選択。
+### Preconditions
+- Fake camera video V-MIXED (shows a cup, a bottle and a person). Only "cup" is selected as a target class.
 
-### 手順
-1. 「Start auto-crop」を押す。
-2. 約15秒待つ。
-3. ギャラリーの内容を確認する。
-4. 対象クラスに「bottle」も追加する。
-5. 数秒待つ。
+### Steps
+1. Press "Start auto-crop".
+2. Wait about 15 seconds.
+3. Check the contents of the gallery.
+4. Add "bottle" to the target classes.
+5. Wait a few seconds.
 
-### 期待結果
-- 手順2の間、映像上にカップ・ボトル・人物のボックスが表示され、カップだけ他と違う色で強調される。
-- 手順3で、ギャラリーには「cup」の画像だけがあり、bottle・person は無い。
-- 手順5の後、映像に映り続けている bottle が、追加選択の時点から新しく現れた物体として扱われ「bottle」の画像が追加される。
+### Expected results
+- During step 2, boxes for the cup, bottle and person are shown in the video, and only the cup is highlighted in a different color.
+- In step 3, the gallery has only "cup" images and no bottle or person.
+- After step 5, the bottle that has been in view counts as a newly appeared object from the moment it is selected, and a "bottle" image is added.
 
 ---
 
-## ST-CROP-012 停止→開始したとき、映っている対象物がすべて新規として切り抜かれる
+## ST-CROP-012 After stop → start, all target objects in view are cropped as new
 
 - **ID**: ST-CROP-012
-- **観点**: 状態遷移の整合
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-03
+- **Aspect**: State transition consistency
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-03
 
-### 概要
-自動クロップを OFF→ON にすると記憶がリセットされ、映っている対象物をもう一度切り抜く。
+### Summary
+Turning auto-crop OFF→ON resets its memory, and target objects in view are cropped once more.
 
-### 前提条件
-- 偽カメラ動画 V-CUP-STAY。「cup」を選択し、自動クロップを開始して1枚たまっている。
+### Preconditions
+- Fake camera video V-CUP-STAY. "cup" is selected, auto-crop has been started and 1 image has been collected.
 
-### 手順
-1. ギャラリー件数「1」を確認する。
-2. 停止ボタンを押す。
-3. 「Start auto-crop」を押す。
-4. 数秒待つ。
+### Steps
+1. Check that the gallery count is "1".
+2. Press the stop button.
+3. Press "Start auto-crop".
+4. Wait a few seconds.
 
-### 期待結果
-- 手順4の後、ギャラリー件数が「2 / 200 枚」になる（同じカップが新規扱いでもう1枚追加される）。その後は増えない。
+### Expected results
+- After step 4, the gallery count becomes "2 / 200" (the same cup counts as new and one more image is added). It does not grow after that.
 
 ---
 
-## ST-CROP-013 しきい値スライダーの範囲・初期値・刻み
+## ST-CROP-013 Range, initial value and step of the threshold slider
 
 - **ID**: ST-CROP-013
-- **観点**: 境界・大量データ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-04
+- **Aspect**: Boundary / large data
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-04
 
-### 概要
-スライダーが決められた範囲・刻みで動き、現在値が見える。
+### Summary
+The slider moves within the specified range and steps, and the current value is visible.
 
-### 前提条件
-- Live Camera を開いた直後。
+### Preconditions
+- Live Camera has just been opened.
 
-### 手順
-1. しきい値スライダーの初期値の表示を確認する。
-2. スライダーを最小まで動かす。
-3. スライダーを最大まで動かす。
-4. キーボードの左矢印キーで1段階だけ動かす。
+### Steps
+1. Check the initial value shown for the threshold slider.
+2. Move the slider to the minimum.
+3. Move the slider to the maximum.
+4. Move it one step with the left arrow key.
 
-### 期待結果
-- 手順1で「0.50」と表示される。
-- 手順2で「0.25」、手順3で「0.95」となり、それ以上は動かない。
-- 手順4で0.05刻みで値が変わる（0.95 → 0.90）。
+### Expected results
+- In step 1, "0.50" is shown.
+- It shows "0.25" in step 2 and "0.95" in step 3, and moves no further.
+- In step 4, the value changes by one step of 0.05 (0.95 → 0.90).
 
 ---
 
-## ST-CROP-014 しきい値より信頼度の低い物体は切り抜かれない
+## ST-CROP-014 Objects with confidence below the threshold are not cropped
 
 - **ID**: ST-CROP-014
-- **観点**: 業務ルール
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-04
+- **Aspect**: Business rule
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-04
 
-### 概要
-信頼度が設定値未満の検出は切り抜かず、設定値以上なら切り抜く。
+### Summary
+Detections with confidence below the setting are not cropped; those at or above it are.
 
-### 前提条件
-- 偽カメラ動画 V-LOWCONF。「cup」を選択。
+### Preconditions
+- Fake camera video V-LOWCONF. "cup" selected.
 
-### 手順
-1. しきい値を「0.50」のままにして自動クロップを開始し、約15秒待つ。ギャラリーを確認する。
-2. しきい値を「0.25」に下げ、停止→「Start auto-crop」でやり直して約15秒待つ。
-3. 追加された画像の信頼度の表示を見る。
+### Steps
+1. Leave the threshold at "0.50", start auto-crop and wait about 15 seconds. Check the gallery.
+2. Lower the threshold to "0.25", stop and press "Start auto-crop" again, and wait about 15 seconds.
+3. Look at the confidence shown on the added images.
 
-### 期待結果
-- 手順1の後、ギャラリーは0件（「No crops yet…」の案内が出ている）。
-- 手順2の後、画像が追加される。
-- 手順3で、追加された画像の信頼度は 25% 以上 50% 未満の表示になっている。
+### Expected results
+- After step 1, the gallery has 0 images (the "No crops yet…" message is shown).
+- After step 2, images are added.
+- In step 3, the confidence shown on the added images is at least 25% and below 50%.
 
 ---
 
-## ST-CROP-015 しきい値の変更は操作した直後に反映される
+## ST-CROP-015 Threshold changes take effect right after the operation
 
 - **ID**: ST-CROP-015
-- **観点**: 状態遷移の整合
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-04
+- **Aspect**: State transition consistency
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-04
 
-### 概要
-自動クロップ中にスライダーを動かすと、停止しなくてもすぐに効く。
+### Summary
+Moving the slider during auto-crop takes effect at once, without stopping.
 
-### 前提条件
-- 偽カメラ動画 V-LOWCONF。「cup」を選択し、しきい値 0.50 で自動クロップを開始済み。ギャラリーは0件。
+### Preconditions
+- Fake camera video V-LOWCONF. "cup" selected and auto-crop started with threshold 0.50. The gallery has 0 images.
 
-### 手順
-1. 収集中のまま、スライダーを「0.25」に下げる。
-2. 数秒〜サイクル1回分待つ。
+### Steps
+1. While collecting, lower the slider to "0.25".
+2. Wait from a few seconds to one cycle.
 
-### 期待結果
-- 手順1の表示値が即座に「0.25」へ変わる。
-- 手順2の後、停止操作をしていないのに画像が1枚以上追加される。
+### Expected results
+- The value shown in step 1 changes to "0.25" immediately.
+- After step 2, at least 1 image is added even though auto-crop was not stopped.
 
 ---
 
-## ST-CROP-016 切り抜けなかった物体は映り続けている間は再取得されず、停止→開始で取り直せる
+## ST-CROP-016 Objects that could not be cropped are not captured again while they stay in view, and can be captured with stop → start
 
 - **ID**: ST-CROP-016
-- **観点**: 境界・大量データ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-03, F-11
+- **Aspect**: Boundary / large data
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-03, F-11
 
-### 概要
-上限で切り抜けなかった物体は映り続けている間は取り直されないこと（許容仕様）と、その取り直し方法を確認する。
+### Summary
+Checks that objects not cropped because of the limit are not captured again while they stay in view (accepted behavior), and how to capture them.
 
-### 前提条件
-- 偽カメラ動画 V-FIVE-CUPS-CYCLE。「cup」を選択。ギャラリーを198枚にした状態から始める（ST-GAL-017 と同じ方法で積み上げる。198枚に達した時点で停止して始める）。
+### Preconditions
+- Fake camera video V-FIVE-CUPS-CYCLE. "cup" selected. Start with 198 images in the gallery (built up in the same way as ST-GAL-017; stop when the count reaches 198, then begin).
 
-### 手順
-1. 198枚の状態で自動クロップを開始し、カップ5個が同時に現れるのを待つ。2枚が追加されて上限（200枚）に達し、「上限に達しました」の通知が出ることを確認する。
-2. 画像を3枚削除する（197枚）。
-3. 「Start auto-crop」を押す前に、カップが映っていることを確認し、数秒待つ。
-4. 「Start auto-crop」を押し、数秒待つ。
+### Steps
+1. With 198 images, start auto-crop and wait for the five cups to appear together. Check that 2 images are added, the limit (200) is reached and the "Limit reached" notice appears.
+2. Delete 3 images (197 left).
+3. Before pressing "Start auto-crop", check that the cups are in view and wait a few seconds.
+4. Press "Start auto-crop" and wait a few seconds.
 
-### 期待結果
-- 手順1で、5個のうち2個分だけ追加され、残り3個は切り抜かれない。
-- 手順3の間、自動クロップは停止中なので画像は増えない。
-- 手順4の後、空いた枠（3枚分）だけ画像が追加され、再び200枚で上限通知が出る。
+### Expected results
+- In step 1, only 2 of the 5 are added and the other 3 are not cropped.
+- During step 3, no images are added because auto-crop is stopped.
+- After step 4, images are added only for the free slots (3), and the limit notice appears again at 200.
 
 ---
 
-## ST-CROP-017 切り抜き画像はカメラの元解像度から作られ、JPEG 形式である
+## ST-CROP-017 Crops are made from the camera's full resolution and are in JPEG format
 
 - **ID**: ST-CROP-017
-- **観点**: 受け入れ基準
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 4-3 (2), F-07
+- **Aspect**: Acceptance criteria
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 4-3 (2), F-07
 
-### 概要
-画面で推論に使う縮小画像ではなく、元の解像度から切り抜かれ、JPEG の画像ファイルになる。
+### Summary
+Crops are taken from the full resolution, not from the reduced image used for inference, and become JPEG image files.
 
-### 前提条件
-- 偽カメラ動画 V-CUP-STAY（1280×720）。カップはフレーム幅の半分以上を占める大きさ。「cup」を選択済み。
+### Preconditions
+- Fake camera video V-CUP-STAY (1280×720). The cup takes up more than half of the frame width. "cup" is selected.
 
-### 手順
-1. 自動クロップを開始し、ギャラリーに1枚たまるのを待つ。
-2. その画像のダウンロードボタンを押し、保存されたファイルを開く。
-3. 画像のサイズ（幅×高さ）と種類を確認する。
+### Steps
+1. Start auto-crop and wait until the gallery has 1 image.
+2. Press that image's download button and open the saved file.
+3. Check the image size (width×height) and type.
 
-### 期待結果
-- 保存されたファイルは JPEG 画像として開ける。
-- 画像の幅が 640 ピクセルを超えている（推論用に縮めた 640×480 の画像から切り抜いた場合の最大幅を超える）。
+### Expected results
+- The saved file opens as a JPEG image.
+- The image is wider than 640 pixels (more than the maximum width possible if it had been cropped from the 640×480 image reduced for inference).
 
 ---
 
-## ST-CROP-018 切り抜き画像がボックスの位置と一致している
+## ST-CROP-018 Crops match the position of the boxes
 
 - **ID**: ST-CROP-018
-- **観点**: 表示の正確さ
-- **実行手段**: manual
-- **理由**: 切り抜き内容が画面のボックスと同じ物体・範囲かは、人の目で見て判断する必要があるため
-- **要件ID**: 4-3 (2)
+- **Aspect**: Display accuracy
+- **Runner**: manual
+- **Reason**: a person has to judge by eye whether the crop shows the same object and area as the box on screen
+- **Requirement ID**: 4-3 (2)
 
-### 概要
-ボックスで囲まれていた範囲が切り抜かれ、位置のずれや別の物体の写り込みがないことを目視で確認する。
+### Summary
+Checks by eye that the area inside the box is what was cropped, with no shift in position and no other object in its place.
 
-### 前提条件
-- 実機（PC のウェブカメラ、およびスマホの縦画面）で Live Camera を開く。カップ・ボトルなど手元の物体を用意する。
+### Preconditions
+- Open Live Camera on real devices (a PC webcam, and a phone in portrait). Prepare objects at hand such as a cup and a bottle.
 
-### 手順
-1. 「cup」「bottle」を選び、自動クロップを開始する。
-2. カップをカメラの左端・中央・右端、上端・下端に動かしながら映す。ボトルも同様に映す。
-3. ギャラリーの画像を拡大して確認する。
-4. スマホを縦向きにして手順1〜3をもう一度行う。
+### Steps
+1. Select "cup" and "bottle" and start auto-crop.
+2. Show the cup while moving it to the left edge, center, right edge, top and bottom of the camera view. Do the same with the bottle.
+3. Enlarge and check the images in the gallery.
+4. Hold the phone in portrait and repeat steps 1 to 3.
 
-### 期待結果
-- どの位置で撮った画像も、物体全体がおおむね枠いっぱいに写り、物体の一部が欠けたり、別の場所が写ったりしていない。
-- スマホ縦画面でも同様である。
+### Expected results
+- At every position, the whole object roughly fills the image, with no part cut off and no other place shown.
+- The same is true on a phone in portrait.

@@ -1,131 +1,131 @@
-# 単体テスト仕様書: yolo（`rust/src/yolo/`）
+# Unit test specification: yolo (`rust/src/yolo/`)
 
-- 対象: `Model`、SiLU、深さ方向畳み込み、アンカー、前処理、後処理
-- インプット: `docs/specs/detailed-design.md` 2-6
-- 実行手段: cargo-test（`cd rust && cargo test --release`）
+- Target: `Model`, SiLU, depthwise convolution, anchors, preprocessing, postprocessing
+- Input: `docs/specs/detailed-design.md` 2-6
+- Runner: cargo-test (`cd rust && cargo test --release`)
 
-## 1. テスト方針
+## 1. Test policy
 
-- 両モデルの生の出力を、Ultralytics が同じ入力で出した値と比べる。部品を個別に確認するより、層の構成や余白の扱いの誤りを見つけやすい。
-- 浮動小数は許容誤差つきで比べる（座標 0.02 px、クラス確率の合計 0.001）。
-- テストは各ファイル末尾の `mod tests` に置き、関数名に ID を含める。
+- The raw outputs of both models are compared with the values Ultralytics gives for the same input. This finds mistakes in layer structure or padding more easily than checking parts one by one.
+- Floating-point values are compared with a tolerance (coordinates 0.02 px, sum of class probabilities 0.001).
+- Tests are in `mod tests` at the end of each file, and function names include the ID.
 
-## 2. テストデータ方針
+## 2. Test data policy
 
-- 重みは `web/public/*.safetensors` を読む。LFS ポインタのままなら環境未整備として失敗させる。
-- 基準値の入力は計算式で作る合成模様（640×640）。期待値はテスト内のリテラルとし、画像ファイルは使わない。
+- Weights are read from `web/public/*.safetensors`. If they are still LFS pointers, the tests fail because the environment is not set up.
+- The input for the reference values is a synthetic pattern (640×640) made with a formula. Expected values are literals in the tests, and no image files are used.
 
-## 3. テストケース一覧
+## 3. Test case list
 
-| ID | 対象 | 観点 | 概要 |
+| ID | Target | Aspect | Summary |
 | --- | --- | --- | --- |
-| UT-DWCONV-001 | DepthwiseConv3x3 | 同値性 | Candle のグループ畳み込みと同じ結果になる |
-| UT-SILU-001 | silu | 同値性 | 近似計算が厳密な SiLU と一致する |
-| UT-ANCHOR-001 | make_anchors | 出力の正確性 | 正方形でない特徴マップの座標が行優先で並ぶ |
-| UT-PRE-001 | preprocess | 境界値 | 余白を 32 の倍数までに抑える |
-| UT-POST-001 | postprocess | 正常値 | レターボックスを戻し、しきい値と NMS を適用する |
-| UT-V8-001 | Model（v8n） | 基準値との比較 | YOLOv8n の出力が Ultralytics と一致する |
-| UT-V11-001 | Model（11n） | 基準値との比較 | YOLO11n の出力が Ultralytics と一致する |
-| UT-MODEL-001 | Model::detect | 入力検証 | 両モデルが読み込め、不正なサイズを拒否する |
-| UT-MODEL-002 | Model::load | 異常系 | 未知の種類と、種類に合わない重みを拒否する |
-| UT-MODEL-003 | Model::detect | 境界値 | 両モデルが正方形でない入力を受け付ける |
+| UT-DWCONV-001 | DepthwiseConv3x3 | Equivalence | Gives the same result as Candle's grouped convolution |
+| UT-SILU-001 | silu | Equivalence | The approximation matches the exact SiLU |
+| UT-ANCHOR-001 | make_anchors | Output correctness | Coordinates of a non-square feature map are in row-major order |
+| UT-PRE-001 | preprocess | Boundary value | Limits padding to a multiple of 32 |
+| UT-POST-001 | postprocess | Normal value | Undoes the letterbox and applies the threshold and NMS |
+| UT-V8-001 | Model (v8n) | Comparison with reference values | YOLOv8n output matches Ultralytics |
+| UT-V11-001 | Model (11n) | Comparison with reference values | YOLO11n output matches Ultralytics |
+| UT-MODEL-001 | Model::detect | Input validation | Both models load, and invalid sizes are rejected |
+| UT-MODEL-002 | Model::load | Error case | Rejects an unknown type and weights that do not match the type |
+| UT-MODEL-003 | Model::detect | Boundary value | Both models accept non-square input |
 
-## 4. テストケース詳細
+## 4. Test case details
 
-### UT-DWCONV-001: Candle のグループ畳み込みと同じ結果になる
+### UT-DWCONV-001: Gives the same result as Candle's grouped convolution
 
-- 対象: DepthwiseConv3x3
-- 観点: 同値性
-- 前提: 5 チャンネル、7×4、バッチ 2 の入力
-- 手順: 同じ重みで Candle の `conv2d`（groups=5）と専用実装を実行する
-- 期待結果:
-  - 差の最大値が 0.00001 未満
+- Target: DepthwiseConv3x3
+- Aspect: Equivalence
+- Precondition: input with 5 channels, 7×4, batch 2
+- Steps: run Candle's `conv2d` (groups=5) and the custom implementation with the same weights
+- Expected results:
+  - The maximum difference is less than 0.00001
 
-### UT-SILU-001: 近似計算が厳密な SiLU と一致する
+### UT-SILU-001: The approximation matches the exact SiLU
 
-- 対象: silu
-- 観点: 同値性
-- 前提: -200〜200 を 0.01 刻みにした入力と NaN
-- 手順: f64 で計算した `x / (1 + exp(-x))` と比べる
-- 期待結果:
-  - 誤差が相対 0.000002 + 絶対 1e-9 以内
-  - NaN は NaN のまま
+- Target: silu
+- Aspect: Equivalence
+- Precondition: inputs from -200 to 200 in steps of 0.01, and NaN
+- Steps: compare with `x / (1 + exp(-x))` computed in f64
+- Expected results:
+  - The error is within relative 0.000002 + absolute 1e-9
+  - NaN stays NaN
 
-### UT-ANCHOR-001: 正方形でない特徴マップの座標が行優先で並ぶ
+### UT-ANCHOR-001: Coordinates of a non-square feature map are in row-major order
 
-- 対象: make_anchors
-- 観点: 出力の正確性
-- 前提: 2 行 3 列、1 行 2 列、1 行 1 列の特徴マップ（ストライド 8 / 16 / 32）
-- 手順: `make_anchors` を呼ぶ
-- 期待結果:
-  - 座標が (0.5, 0.5)、(1.5, 0.5)、(2.5, 0.5)、(0.5, 1.5) … の順に並ぶ
-  - ストライドが各マップの要素数だけ並ぶ
+- Target: make_anchors
+- Aspect: Output correctness
+- Precondition: feature maps of 2 rows × 3 columns, 1 row × 2 columns and 1 row × 1 column (strides 8 / 16 / 32)
+- Steps: call `make_anchors`
+- Expected results:
+  - Coordinates are in the order (0.5, 0.5), (1.5, 0.5), (2.5, 0.5), (0.5, 1.5) …
+  - Each stride is repeated for the number of elements in its map
 
-### UT-PRE-001: 余白を 32 の倍数までに抑える
+### UT-PRE-001: Limits padding to a multiple of 32
 
-- 対象: preprocess
-- 観点: 境界値
-- 前提: 640×360、640×480、360×640、64×64、2000×1 の白い画像
-- 手順: `preprocess` を呼ぶ
-- 期待結果:
-  - 長辺は 640、短辺は縮小後の長さを 32 の倍数に切り上げた値になる
-  - 余白が両側にほぼ均等に付く（合計が奇数のときは下・右が 1 px 多い）
-  - 余白の位置だけが灰色（114/255）で、画像の範囲は白（1.0）になる
+- Target: preprocess
+- Aspect: Boundary value
+- Precondition: white images of 640×360, 640×480, 360×640, 64×64 and 2000×1
+- Steps: call `preprocess`
+- Expected results:
+  - The long side is 640 and the short side is the scaled length rounded up to a multiple of 32
+  - Padding is added almost equally on both sides (when the total is odd, the bottom/right gets 1 px more)
+  - Only the padding is gray (114/255), and the image area is white (1.0)
 
-### UT-POST-001: レターボックスを戻し、しきい値と NMS を適用する
+### UT-POST-001: Undoes the letterbox and applies the threshold and NMS
 
-- 対象: postprocess
-- 観点: 正常値
-- 前提: 320×180 の画像（上下に 12 px の余白が付く）。候補は person 2 件（重なる）、同じ位置の bicycle 1 件、しきい値未満 1 件
-- 手順: `postprocess`（conf 0.25、IoU 0.45）を呼ぶ
-- 期待結果:
-  - person と bicycle の 2 件が信頼度順に返る
-  - 座標が元画像基準で [0.25, 0.25, 0.75, 0.75] になる
+- Target: postprocess
+- Aspect: Normal value
+- Precondition: a 320×180 image (12 px of padding at the top and bottom). Candidates are 2 person (overlapping), 1 bicycle in the same place and 1 below the threshold
+- Steps: call `postprocess` (conf 0.25, IoU 0.45)
+- Expected results:
+  - 2 items, person and bicycle, are returned in order of confidence
+  - The coordinates are [0.25, 0.25, 0.75, 0.75] relative to the original image
 
-### UT-V8-001: YOLOv8n の出力が Ultralytics と一致する
+### UT-V8-001: YOLOv8n output matches Ultralytics
 
-- 対象: Model（v8n）
-- 観点: 基準値との比較
-- 前提: `yolov8n.safetensors`、合成模様
-- 手順: 推論し、6 か所のアンカーを基準値と比べる
-- 期待結果:
-  - 形状が (1, 84, 8400)
-  - 座標とクラス確率の合計が許容誤差内
+- Target: Model (v8n)
+- Aspect: Comparison with reference values
+- Precondition: `yolov8n.safetensors`, synthetic pattern
+- Steps: run inference and compare 6 anchors with the reference values
+- Expected results:
+  - The shape is (1, 84, 8400)
+  - The coordinates and the sum of class probabilities are within tolerance
 
-### UT-V11-001: YOLO11n の出力が Ultralytics と一致する
+### UT-V11-001: YOLO11n output matches Ultralytics
 
-- 対象: Model（11n）
-- 観点: 基準値との比較
-- 前提: `yolo11n.safetensors`、合成模様
-- 手順: 推論し、6 か所のアンカーを基準値と比べる
-- 期待結果:
-  - 形状が (1, 84, 8400)
-  - 座標とクラス確率の合計が許容誤差内
+- Target: Model (11n)
+- Aspect: Comparison with reference values
+- Precondition: `yolo11n.safetensors`, synthetic pattern
+- Steps: run inference and compare 6 anchors with the reference values
+- Expected results:
+  - The shape is (1, 84, 8400)
+  - The coordinates and the sum of class probabilities are within tolerance
 
-### UT-MODEL-001: 両モデルが読み込め、不正なサイズを拒否する
+### UT-MODEL-001: Both models load, and invalid sizes are rejected
 
-- 対象: Model::detect
-- 観点: 入力検証
-- 前提: 両モデルの重み
-- 手順: サイズに合わないバッファと、灰色一色の画像で `detect` を呼ぶ
-- 期待結果:
-  - サイズ不一致はエラーになる
-  - 灰色一色は 0 件になる
+- Target: Model::detect
+- Aspect: Input validation
+- Precondition: the weights of both models
+- Steps: call `detect` with a buffer that does not match the size, and with a uniform gray image
+- Expected results:
+  - A size mismatch gives an error
+  - The uniform gray image gives 0 detections
 
-### UT-MODEL-002: 未知の種類と、種類に合わない重みを拒否する
+### UT-MODEL-002: Rejects an unknown type and weights that do not match the type
 
-- 対象: Model::load
-- 観点: 異常系
-- 前提: YOLOv8n の重み
-- 手順: 種類 `v5` と `11n` で読み込む
-- 期待結果:
-  - どちらもエラーになる
+- Target: Model::load
+- Aspect: Error case
+- Precondition: the YOLOv8n weights
+- Steps: load them with the types `v5` and `11n`
+- Expected results:
+  - Both give an error
 
-### UT-MODEL-003: 両モデルが正方形でない入力を受け付ける
+### UT-MODEL-003: Both models accept non-square input
 
-- 対象: Model::detect
-- 観点: 境界値
-- 前提: 両モデルの重み
-- 手順: 640×360、360×640、2000×1 の画像で `detect` を呼ぶ
-- 期待結果:
-  - エラーにならない
+- Target: Model::detect
+- Aspect: Boundary value
+- Precondition: the weights of both models
+- Steps: call `detect` with images of 640×360, 360×640 and 2000×1
+- Expected results:
+  - No error occurs

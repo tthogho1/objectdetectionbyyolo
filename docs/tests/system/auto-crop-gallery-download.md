@@ -1,511 +1,511 @@
-# 総合テスト仕様書：ギャラリーの選別・ダウンロード・離脱警告・上限
+# System test specification: sorting the gallery, downloads, leave warning and limit
 
-- 作成日: 2026-12-05
-- テストレベル: 総合（システム）
-- インプット: `docs/specs/requirements-definition.md`（F-05〜F-11、4-3 (3)、4-4）／画面の具体は `docs/specs/basic-design.md` 2章、文言は `docs/specs/detailed-design.md` 5-3
-- 要件→ケース対応表、テスト環境方針、テストデータ（動画 V-*）は `auto-crop-collection.md` の 2〜4章を共通で使う。
+- Created: 2026-12-05
+- Test level: system
+- Input: `docs/specs/requirements-definition.md` (F-05 to F-11, 4-3 (3), 4-4) / screen details are in `docs/specs/basic-design.md` chapter 2 and texts in `docs/specs/detailed-design.md` 5-3
+- The mapping from requirements to cases, the test environment policy and the test data (videos V-*) are shared from chapters 2 to 4 of `auto-crop-collection.md`.
 
-## 1. テスト方針
+## 1. Test policy
 
-- 集まった切り抜きを「選別（削除）→ 持ち出す（個別／ZIP）→ 失わない（離脱警告）→ 溜まりすぎない（上限）」まで、利用者が見える結果で確認する。
-- ダウンロードは、保存されるファイルの名前と中身（画像として開けるか、ZIP の中身）を確認する。
-- 画面の文言は英語。本書では画面表記を `「 」` で示す。ブラウザ標準の確認ダイアログの文言はブラウザ依存のため、出ること自体を確認する。
-- 合否などの実行結果は本書に書かない。
+- Checks, through results the user can see, the flow for collected crops: "sort (delete) → take away (individually / ZIP) → do not lose (leave warning) → do not pile up too much (limit)".
+- For downloads, checks the names and contents of the saved files (whether they open as images, what the ZIP contains).
+- Screen text is in English. In this document, text on the screen is shown in quotation marks (`" "`). The text of the browser's standard confirmation dialog depends on the browser, so only its appearance is checked.
+- Execution results such as pass/fail are not written in this document.
 
-## 2. 共通の前提
+## 2. Common preconditions
 
-- 特記のないケースは、偽カメラ動画 V-CUP-CYCLE で「cup」を選び、ギャラリーに3枚以上たまった状態を「ギャラリーあり状態」とし、ここから始める。
-- ギャラリーに画像をたまった状態にしたあとは、必要に応じて自動クロップを停止してよい。
+- Unless noted otherwise, cases start from the "gallery filled" state: "cup" selected with the fake camera video V-CUP-CYCLE and at least 3 images in the gallery.
+- Once the gallery has images, auto-crop may be stopped if needed.
 
-## 3. テストケース一覧
+## 3. Test case list
 
-## ST-GAL-001 ギャラリーのカードに必要な情報が新しい順に出る
+## ST-GAL-001 Gallery cards show the required information, newest first
 
 - **ID**: ST-GAL-001
-- **観点**: 表示の正確さ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-05
+- **Aspect**: Display accuracy
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-05
 
-### 概要
-各画像にクラス名・信頼度・取得時刻が付き、新しい順に並び、総枚数が分かる。
+### Summary
+Each image has its class name, confidence and capture time, images are ordered newest first, and the total is clear.
 
-### 前提条件
-- ギャラリーあり状態（3枚以上）。
+### Preconditions
+- Gallery filled state (at least 3 images).
 
-### 手順
-1. ギャラリーの見出しの件数表示を見る。
-2. 各カードの表示内容と並び順を見る。
+### Steps
+1. Look at the count in the gallery heading.
+2. Look at the contents and order of the cards.
 
-### 期待結果
-- 見出しが「N / 200 枚」の形式で、N は実際のカードの数と一致する。
-- 各カードに、サムネイル画像、クラス名（cup）、信頼度（例: 87%）、取得時刻（HH:mm:ss 形式）、ダウンロードボタン、削除ボタンが出ている。
-- 左上から順に取得時刻が新しい → 古いの順に並んでいる。
+### Expected results
+- The heading has the form "N / 200", and N matches the actual number of cards.
+- Each card shows a thumbnail, the class name (cup), the confidence (for example 87%), the capture time (HH:mm:ss), a download button and a delete button.
+- From the top left, cards are ordered from newest to oldest capture time.
 
 ---
 
-## ST-GAL-002 ギャラリーが空のときは案内が出る
+## ST-GAL-002 A message is shown when the gallery is empty
 
 - **ID**: ST-GAL-002
-- **観点**: 境界・大量データ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-05
+- **Aspect**: Boundary / large data
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-05
 
-### 概要
-画像が0件のとき、画面が壊れず次にやることが分かる。
+### Summary
+With 0 images, the layout is not broken and it is clear what to do next.
 
-### 前提条件
-- 偽カメラ動画 V-EMPTY。Live Camera を開いた直後。
+### Preconditions
+- Fake camera video V-EMPTY. Live Camera has just been opened.
 
-### 手順
-1. ギャラリー欄を見る。
+### Steps
+1. Look at the gallery area.
 
-### 期待結果
-- 「No crops yet. Start auto-crop and point the camera at a target.」と表示される。
-- 件数は「0 / 200 枚」で、一括ダウンロードと全削除のボタンは押せない。
+### Expected results
+- "No crops yet. Start auto-crop and point the camera at a target." is shown.
+- The count is "0 / 200", and the bulk download and delete all buttons cannot be pressed.
 
 ---
 
-## ST-GAL-003 1枚ずつ削除できる
+## ST-GAL-003 Images can be deleted one at a time
 
 - **ID**: ST-GAL-003
-- **観点**: 正常系シナリオ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-06
+- **Aspect**: Normal scenario
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-06
 
-### 概要
-不要な画像を選んで1枚だけ消せる。
+### Summary
+A single unwanted image can be chosen and deleted.
 
-### 前提条件
-- ギャラリーあり状態。自動クロップは停止しておく（件数が変わらないように）。
+### Preconditions
+- Gallery filled state. Auto-crop is stopped (so that the count does not change).
 
-### 手順
-1. 件数 N と、真ん中あたりのカードの取得時刻を控える。
-2. そのカードの削除ボタンを押す。
+### Steps
+1. Note the count N and the capture time of a card near the middle.
+2. Press the delete button of that card.
 
-### 期待結果
-- そのカードだけが消え、件数が「N-1 / 200 枚」になる。
-- 他のカードは変わらず残り、並び順も変わらない。
+### Expected results
+- Only that card disappears and the count becomes "N-1 / 200".
+- The other cards remain unchanged and in the same order.
 
 ---
 
-## ST-GAL-004 すべて削除（確認で OK）
+## ST-GAL-004 Delete all (OK in the confirmation)
 
 - **ID**: ST-GAL-004
-- **観点**: 正常系シナリオ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-06
+- **Aspect**: Normal scenario
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-06
 
-### 概要
-全件削除の前に確認が出て、OK で全部消える。
+### Summary
+A confirmation appears before deleting everything, and OK removes all images.
 
-### 前提条件
-- ギャラリーあり状態（件数 N）。
+### Preconditions
+- Gallery filled state (count N).
 
-### 手順
-1. 「すべて削除（Delete all）」ボタンを押す。
-2. 確認ダイアログの文言を見て、OK を選ぶ。
+### Steps
+1. Press the "Delete all" button.
+2. Read the confirmation dialog and choose OK.
 
-### 期待結果
-- 「Delete all N images?」の確認ダイアログが出る（N は件数）。
-- OK の後、ギャラリーが空になり、「No crops yet…」の案内と「0 / 200 枚」が出る。
+### Expected results
+- The confirmation dialog "Delete all N images?" appears (N is the count).
+- After OK, the gallery is empty, and the "No crops yet…" message and "0 / 200" are shown.
 
 ---
 
-## ST-GAL-005 すべて削除（確認でキャンセル）
+## ST-GAL-005 Delete all (Cancel in the confirmation)
 
 - **ID**: ST-GAL-005
-- **観点**: 操作の中断・取消
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-06
+- **Aspect**: Interrupting / canceling an operation
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-06
 
-### 概要
-確認でキャンセルすれば何も消えない。
+### Summary
+Canceling the confirmation deletes nothing.
 
-### 前提条件
-- ギャラリーあり状態（件数 N）。
+### Preconditions
+- Gallery filled state (count N).
 
-### 手順
-1. 「すべて削除」ボタンを押す。
-2. 確認ダイアログでキャンセルを選ぶ。
+### Steps
+1. Press the "Delete all" button.
+2. Choose Cancel in the confirmation dialog.
 
-### 期待結果
-- 画像は1枚も消えず、件数は「N / 200 枚」のまま。
+### Expected results
+- No image is deleted and the count stays at "N / 200".
 
 ---
 
-## ST-GAL-006 0件のときは「すべて削除」「ZIP で一括ダウンロード」が使えない
+## ST-GAL-006 With 0 images, "Delete all" and "Download all (ZIP)" cannot be used
 
 - **ID**: ST-GAL-006
-- **観点**: 境界・大量データ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-06, F-08
+- **Aspect**: Boundary / large data
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-06, F-08
 
-### 概要
-空の状態で押しても何も起きないよう、ボタンが無効になっている。
+### Summary
+The buttons are disabled so that nothing happens when pressed in the empty state.
 
-### 前提条件
-- ギャラリーが0件（ST-GAL-004 の後、または V-EMPTY で開始）。
+### Preconditions
+- The gallery has 0 images (after ST-GAL-004, or started with V-EMPTY).
 
-### 手順
-1. 「すべて削除」「ZIP で一括ダウンロード」ボタンの状態を確認する。
-2. 押そうとする。
+### Steps
+1. Check the state of the "Delete all" and "Download all (ZIP)" buttons.
+2. Try to press them.
 
-### 期待結果
-- 両ボタンが押せない（無効の）表示になっており、押しても確認ダイアログやダウンロードは起きない。
+### Expected results
+- Both buttons look unavailable (disabled), and pressing them causes no confirmation dialog or download.
 
 ---
 
-## ST-GAL-007 1枚だけダウンロードでき、ファイル名が規則どおりになる
+## ST-GAL-007 A single image can be downloaded, and its file name follows the rule
 
 - **ID**: ST-GAL-007
-- **観点**: 正常系シナリオ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-07, 4-3 (3)
+- **Aspect**: Normal scenario
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-07, 4-3 (3)
 
-### 概要
-選んだ1枚が、決められた名前の画像ファイルとして保存される。
+### Summary
+The chosen image is saved as an image file with the specified name.
 
-### 前提条件
-- ギャラリーあり状態。画像のダウンロードを確認できるブラウザ設定。
+### Preconditions
+- Gallery filled state. Browser settings that allow image downloads to be checked.
 
-### 手順
-1. カードの取得時刻と信頼度（例: 87%）を控える。
-2. そのカードのダウンロードボタンを押す。
-3. 保存されたファイルの名前と、開いたときの画像を確認する。
+### Steps
+1. Note the card's capture time and confidence (for example 87%).
+2. Press the download button of that card.
+3. Check the name of the saved file and the image when opened.
 
-### 期待結果
-- ファイルが1つ保存される。
-- ファイル名が「cup_YYYYMMDD-HHmmss-SSS_87.jpg」の形式（クラス名_日付-時刻-ミリ秒_信頼度%）である。日付・時刻は端末のローカル時刻で、カードの取得時刻（時:分:秒）と一致する。
-- 画像として開け、カップが写っている。
-- ダウンロード後もギャラリーの画像は残っている。
+### Expected results
+- One file is saved.
+- The file name has the form "cup_YYYYMMDD-HHmmss-SSS_87.jpg" (class name_date-time-milliseconds_confidence %). The date and time are in the device's local time and match the card's capture time (hour:minute:second).
+- It opens as an image and shows the cup.
+- The image remains in the gallery after the download.
 
 ---
 
-## ST-GAL-008 クラス名に空白があるときはハイフンに置き換わる
+## ST-GAL-008 Spaces in class names are replaced with hyphens
 
 - **ID**: ST-GAL-008
-- **観点**: 多言語・文字種
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-07, 4-3 (3)
+- **Aspect**: Languages / character types
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-07, 4-3 (3)
 
-### 概要
-「cell phone」のような名前がファイル名で「cell-phone」になる。
+### Summary
+A name such as "cell phone" becomes "cell-phone" in the file name.
 
-### 前提条件
-- 偽カメラ動画 V-PHONE。「cell phone」を選択し、自動クロップで1枚以上たまっている。
+### Preconditions
+- Fake camera video V-PHONE. "cell phone" is selected and auto-crop has collected at least 1 image.
 
-### 手順
-1. 「cell phone」の画像のダウンロードボタンを押す。
-2. 保存されたファイル名を確認する。
+### Steps
+1. Press the download button of a "cell phone" image.
+2. Check the name of the saved file.
 
-### 期待結果
-- ファイル名が「cell-phone_」で始まり、空白を含まない。拡張子は「.jpg」。
+### Expected results
+- The file name starts with "cell-phone_" and contains no spaces. The extension is ".jpg".
 
 ---
 
-## ST-GAL-009 ZIP でまとめてダウンロードでき、中身が全画像と一致する
+## ST-GAL-009 All images can be downloaded together as a ZIP whose contents match
 
 - **ID**: ST-GAL-009
-- **観点**: 正常系シナリオ
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-08, 4-3 (3)
+- **Aspect**: Normal scenario
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-08, 4-3 (3)
 
-### 概要
-ギャラリーの全画像が1つの ZIP に入って保存される。
+### Summary
+All gallery images are saved in one ZIP.
 
-### 前提条件
-- ギャラリーあり状態（件数 N）。
+### Preconditions
+- Gallery filled state (count N).
 
-### 手順
-1. 「ZIP で一括ダウンロード」ボタンを押す。
-2. 保存された ZIP ファイルの名前を確認する。
-3. ZIP を展開し、中身を確認する。
+### Steps
+1. Press the "Download all (ZIP)" button.
+2. Check the name of the saved ZIP file.
+3. Unpack the ZIP and check its contents.
 
-### 期待結果
-- ファイル名が「crops_YYYYMMDD-HHmmss.zip」の形式（端末のローカル時刻）。
-- 展開すると画像が N 枚入っており、各ファイル名が個別ダウンロードの規則（クラス名_日時_信頼度.jpg）に従っている。
-- すべて画像として開ける。
+### Expected results
+- The file name has the form "crops_YYYYMMDD-HHmmss.zip" (the device's local time).
+- It contains N images, and each file name follows the individual download rule (class name_date and time_confidence.jpg).
+- All of them open as images.
 
 ---
 
-## ST-GAL-010 ZIP ダウンロード後もギャラリーは消えない
+## ST-GAL-010 The gallery is kept after a ZIP download
 
 - **ID**: ST-GAL-010
-- **観点**: 機能横断の整合
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-08
+- **Aspect**: Consistency across features
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-08
 
-### 概要
-ZIP を保存してもギャラリーは残り、続けて使える。
+### Summary
+The gallery remains after saving a ZIP and can still be used.
 
-### 前提条件
-- ギャラリーあり状態（件数 N）。
+### Preconditions
+- Gallery filled state (count N).
 
-### 手順
-1. 「ZIP で一括ダウンロード」を押し、保存を待つ。
-2. ギャラリーの件数と、各カードの個別ダウンロードを確認する。
+### Steps
+1. Press "Download all (ZIP)" and wait for it to be saved.
+2. Check the gallery count and the individual download of each card.
 
-### 期待結果
-- ギャラリーの件数は「N / 200 枚」のまま。
-- ボタンが元の「ZIP で一括ダウンロード」の表示に戻り、再度押せる。
+### Expected results
+- The gallery count stays at "N / 200".
+- The button shows "Download all (ZIP)" again and can be pressed again.
 
 ---
 
-## ST-GAL-011 ZIP 作成中は表示が変わり、二重に実行できない
+## ST-GAL-011 During ZIP creation the display changes and it cannot run twice
 
 - **ID**: ST-GAL-011
-- **観点**: 体感性能
-- **実行手段**: manual
-- **理由**: 作成中の表示は200枚規模でないと目で確認できる時間にならず、ブラウザの保存ダイアログも含めて人の目で確認する必要があるため
-- **要件ID**: F-08, 5-2-2
+- **Aspect**: Perceived performance
+- **Runner**: manual
+- **Reason**: the in-progress display lasts long enough to see only with around 200 images, and a person has to check it together with the browser's save dialog
+- **Requirement ID**: F-08, 5-2-2
 
-### 概要
-枚数が多い ZIP の作成中に、作業中と分かり、連打しても二重に作られないことを確認する。
+### Summary
+Checks that while a ZIP of many images is being created, it is clear that work is in progress, and repeated presses do not create it twice.
 
-### 前提条件
-- ギャラリーに200枚（または100枚以上）ある状態（ST-GAL-017 と同じ方法で作る）。実機の PC ブラウザ。
+### Preconditions
+- The gallery has 200 images (or at least 100), made in the same way as ST-GAL-017. A real PC browser.
 
-### 手順
-1. 「ZIP で一括ダウンロード」を押す。
-2. 作成中にもう一度同じボタンを続けて押す。
-3. 保存ダイアログまたは保存完了を待つ。
+### Steps
+1. Press "Download all (ZIP)".
+2. While it is being created, press the same button again repeatedly.
+3. Wait for the save dialog or for saving to finish.
 
-### 期待結果
-- 押した直後、ボタンが「Creating ZIP…」の表示になり、押せない状態になる。
-- 手順2で追加の ZIP は作られず、保存されるファイルは1つだけ。
-- 完了後、ボタンが元に戻る。
+### Expected results
+- Right after pressing, the button shows "Creating ZIP…" and cannot be pressed.
+- Step 2 creates no additional ZIP, and only one file is saved.
+- After completion, the button returns to normal.
 
 ---
 
-## ST-GAL-012 ZIP 作成に失敗したとき、次の行動が案内される
+## ST-GAL-012 When ZIP creation fails, the next step is shown
 
 - **ID**: ST-GAL-012
-- **観点**: 失敗時の回復導線
-- **実行手段**: manual
-- **理由**: 失敗は利用者の操作で意図的に起こせず、メモリ不足など端末側の条件を作る必要があるため
-- **要件ID**: F-08
+- **Aspect**: Recovery path on failure
+- **Runner**: manual
+- **Reason**: the user cannot cause the failure on purpose, and device conditions such as low memory have to be created
+- **Requirement ID**: F-08
 
-### 概要
-ZIP が作れなかったときに、利用者が詰まらない案内が出る。
+### Summary
+When a ZIP cannot be created, a message keeps the user from getting stuck.
 
-### 前提条件
-- メモリの少ない端末（または開発者が ZIP 作成を失敗させる手段を用意した検証ビルド）。多数枚のギャラリー。
+### Preconditions
+- A device with little memory (or a test build in which the developer has provided a way to make ZIP creation fail). A gallery with many images.
 
-### 手順
-1. 「ZIP で一括ダウンロード」を押す。
-2. 失敗したときの画面表示を確認する。
-3. 案内に従い、画像を数枚削除するか、1枚ずつダウンロードする。
+### Steps
+1. Press "Download all (ZIP)".
+2. Check the screen when it fails.
+3. Following the message, delete a few images or download them one at a time.
 
-### 期待結果
-- 「Failed to create the ZIP. Try deleting some images or downloading them individually.」と表示される。
-- ギャラリーは消えず、1枚ずつのダウンロードと削除が引き続きできる。ボタンは再び押せる。
+### Expected results
+- "Failed to create the ZIP. Try deleting some images or downloading them individually." is shown.
+- The gallery is kept, and individual downloads and deletion still work. The button can be pressed again.
 
 ---
 
-## ST-GAL-013 画像があるときにリロードやタブを閉じようとすると警告が出る
+## ST-GAL-013 A warning appears when reloading or closing the tab with images present
 
 - **ID**: ST-GAL-013
-- **観点**: 操作の中断・取消
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-10
+- **Aspect**: Interrupting / canceling an operation
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-10
 
-### 概要
-たまった画像を失う前に、ブラウザ標準の確認が出る。
+### Summary
+The browser's standard confirmation appears before collected images are lost.
 
-### 前提条件
-- ギャラリーあり状態。
+### Preconditions
+- Gallery filled state.
 
-### 手順
-1. ブラウザのリロードを実行する。
-2. 確認ダイアログが出たら、ページに留まるを選ぶ。
-3. ブラウザのタブを閉じようとする。
+### Steps
+1. Reload the browser page.
+2. When the confirmation dialog appears, choose to stay on the page.
+3. Try to close the browser tab.
 
-### 期待結果
-- 手順1・3の両方で、ブラウザ標準の「このサイトを離れますか」の確認ダイアログが出る。
-- 手順2で留まると、ギャラリーの画像はそのまま残っている。
+### Expected results
+- In both steps 1 and 3, the browser's standard "Leave this site?" confirmation dialog appears.
+- After staying in step 2, the gallery images are still there.
 
 ---
 
-## ST-GAL-014 画像がないときは警告が出ない
+## ST-GAL-014 No warning appears when there are no images
 
 - **ID**: ST-GAL-014
-- **観点**: 状態遷移の整合
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-10
+- **Aspect**: State transition consistency
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-10
 
-### 概要
-ギャラリーが空なら、リロードやタブを閉じるときに余計な警告を出さない。
+### Summary
+With an empty gallery, reloading or closing the tab gives no unnecessary warning.
 
-### 前提条件
-- 偽カメラ動画 V-EMPTY。Live Camera を開いた直後（0件）。
+### Preconditions
+- Fake camera video V-EMPTY. Live Camera has just been opened (0 images).
 
-### 手順
-1. リロードする。
+### Steps
+1. Reload.
 
-### 期待結果
-- 確認ダイアログは出ず、そのままリロードされる。
+### Expected results
+- No confirmation dialog appears and the page reloads.
 
 ---
 
-## ST-GAL-015 すべて削除して0件に戻ると警告が出なくなる
+## ST-GAL-015 The warning stops appearing after Delete all returns the count to 0
 
 - **ID**: ST-GAL-015
-- **観点**: 状態遷移の整合
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-10, F-06
+- **Aspect**: State transition consistency
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-10, F-06
 
-### 概要
-画像を全部消した後は離脱警告が解除される。
+### Summary
+The leave warning is removed after all images are deleted.
 
-### 前提条件
-- ギャラリーあり状態（自動クロップは停止）。
+### Preconditions
+- Gallery filled state (auto-crop stopped).
 
-### 手順
-1. 「すべて削除」を押し、OK を選ぶ。
-2. リロードする。
+### Steps
+1. Press "Delete all" and choose OK.
+2. Reload.
 
-### 期待結果
-- 手順2で確認ダイアログは出ず、そのままリロードされる。
+### Expected results
+- In step 2, no confirmation dialog appears and the page reloads.
 
 ---
 
-## ST-GAL-016 画像があるまま Upload Image に切り替えようとすると確認が出る
+## ST-GAL-016 A confirmation appears when switching to Upload Image with images present
 
 - **ID**: ST-GAL-016
-- **観点**: 操作の中断・取消
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-10
+- **Aspect**: Interrupting / canceling an operation
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-10
 
-### 概要
-モード切り替えでもギャラリーが消えるため、事前に確認する。
+### Summary
+Switching modes also clears the gallery, so the user is asked first.
 
-### 前提条件
-- ギャラリーあり状態（件数 N）。
+### Preconditions
+- Gallery filled state (count N).
 
-### 手順
-1. 「Upload Image」ボタンを押す。
-2. 確認ダイアログでキャンセルを選ぶ。
-3. もう一度「Upload Image」ボタンを押し、今度は OK を選ぶ。
-4. 再び「Live Camera」を押す。
+### Steps
+1. Press the "Upload Image" button.
+2. Choose Cancel in the confirmation dialog.
+3. Press the "Upload Image" button again and this time choose OK.
+4. Press "Live Camera" again.
 
-### 期待結果
-- 手順1で「Switching modes will discard N images in the gallery. Continue?」が出る。
-- 手順2の後、Live Camera の画面とギャラリーはそのまま残る。
-- 手順3の後、画像アップロード画面に切り替わる。
-- 手順4の後、ギャラリーは空になっている。
-- ギャラリーが0件のときは、確認なしで切り替わる（補足確認）。
+### Expected results
+- In step 1, "Switching modes will discard N images in the gallery. Continue?" appears.
+- After step 2, the Live Camera screen and the gallery remain as they were.
+- After step 3, the image upload screen appears.
+- After step 4, the gallery is empty.
+- With 0 images in the gallery, the mode switches without confirmation (additional check).
 
 ---
 
-## ST-GAL-017 ギャラリーが200枚に達したら自動クロップが止まり、通知が出る
+## ST-GAL-017 When the gallery reaches 200 images, auto-crop stops and a notice appears
 
 - **ID**: ST-GAL-017
-- **観点**: 業務ルール
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-11
+- **Aspect**: Business rule
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-11
 
-### 概要
-上限（200枚）に達すると収集が止まり、利用者に次の行動が案内される。
+### Summary
+On reaching the limit (200 images), collection stops and the user is told what to do next.
 
-### 前提条件
-- 偽カメラ動画 V-FIVE-CUPS-CYCLE。「cup」を選択。しきい値は 0.50。
-- 200枚に達するまで周期を繰り返すため、テストの待ち時間は数分を見込む。
+### Preconditions
+- Fake camera video V-FIVE-CUPS-CYCLE. "cup" selected. Threshold 0.50.
+- The cycle repeats until 200 images are reached, so allow a few minutes of waiting in the test.
 
-### 手順
-1. 「Start auto-crop」を押す。
-2. ギャラリーが増えていくのを見守り、200枚になるまで待つ。
-3. 200枚になった直後の画面を確認する。
-4. さらに約15秒待つ。
+### Steps
+1. Press "Start auto-crop".
+2. Watch the gallery grow and wait until it has 200 images.
+3. Check the screen right after it reaches 200.
+4. Wait about 15 more seconds.
 
-### 期待結果
-- ギャラリー件数が「200 / 200 枚」に達した時点で、操作パネルの状態表示が「Limit reached」に変わり、画面上部に「Gallery limit (200) reached. Auto-crop stopped. Download or delete images to continue.」（MSG-W01）が表示され、自動クロップが停止する。
-- 「Gallery limit (200) reached. Auto-crop stopped. Download or delete images to continue.」の通知が出る。
-- 手順4の間、件数は 200 を超えない。
+### Expected results
+- When the gallery count reaches "200 / 200", the status in the control panel changes to "Limit reached", "Gallery limit (200) reached. Auto-crop stopped. Download or delete images to continue." (MSG-W01) is shown at the top of the screen, and auto-crop stops.
+- The notice "Gallery limit (200) reached. Auto-crop stopped. Download or delete images to continue." appears.
+- During step 4, the count does not exceed 200.
 
 ---
 
-## ST-GAL-018 上限後に画像を削除すると通知が消え、自動では再開しない
+## ST-GAL-018 Deleting an image after the limit clears the notice, and auto-crop does not restart by itself
 
 - **ID**: ST-GAL-018
-- **観点**: 状態遷移の整合
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-11, F-06
+- **Aspect**: State transition consistency
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-11, F-06
 
-### 概要
-上限になった後、1枚削除すれば通知が消えるが、収集の再開は利用者が自分で行う。
+### Summary
+After the limit is reached, deleting one image clears the notice, but the user restarts collection.
 
-### 前提条件
-- ST-GAL-017 の直後（200枚・上限通知が出ている状態）。
+### Preconditions
+- ST-GAL-017 has just finished (200 images, with the limit notice showing).
 
-### 手順
-1. 1枚削除する。
-2. 数秒待つ。
-3. 「Start auto-crop」を押す。
+### Steps
+1. Delete 1 image.
+2. Wait a few seconds.
+3. Press "Start auto-crop".
 
-### 期待結果
-- 手順1の後、件数が「199 / 200 枚」になり、上限の通知が消える。
-- 手順2の間、画像は追加されない（停止中のまま）。
-- 手順3の後、状態が「収集中」に戻る。
+### Expected results
+- After step 1, the count becomes "199 / 200" and the limit notice disappears.
+- During step 2, no images are added (it stays stopped).
+- After step 3, the status returns to "● Collecting".
 
 ---
 
-## ST-GAL-019 上限に達している間は開始ボタンが使えない
+## ST-GAL-019 The start button cannot be used while the limit is reached
 
 - **ID**: ST-GAL-019
-- **観点**: 状態遷移の整合
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: F-11, F-02
+- **Aspect**: State transition consistency
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: F-11, F-02
 
-### 概要
-上限の状態で収集を始めようとしても始まらない。
+### Summary
+Trying to start collecting at the limit does not start it.
 
-### 前提条件
-- ST-GAL-017 の直後（200枚・上限通知が出ている状態）。
+### Preconditions
+- ST-GAL-017 has just finished (200 images, with the limit notice showing).
 
-### 手順
-1. 「Start auto-crop」ボタンの状態を確認する。
-2. ボタンを押そうとする。
+### Steps
+1. Check the state of the "Start auto-crop" button.
+2. Try to press the button.
 
-### 期待結果
-- ボタンが押せない（無効の）表示で、理由として上限の通知が画面に出ている。
-- 押しても収集中にならず、件数は増えない。
+### Expected results
+- The button looks unavailable (disabled), and the limit notice is on screen as the reason.
+- Pressing it does not start collecting, and the count does not grow.
 
 ---
 
-## ST-GAL-020 リロードするとギャラリーは空になり、ブラウザに保存されない
+## ST-GAL-020 Reloading empties the gallery, and nothing is saved in the browser
 
 - **ID**: ST-GAL-020
-- **観点**: 業務ルール
-- **実行手段**: playwright
-- **理由**: -
-- **要件ID**: 4-4, F-10
+- **Aspect**: Business rule
+- **Runner**: playwright
+- **Reason**: -
+- **Requirement ID**: 4-4, F-10
 
-### 概要
-永続保存はしない仕様（スコープ外）のため、リロード後にギャラリーが復元されない。
+### Summary
+Persistent storage is out of scope by design, so the gallery is not restored after a reload.
 
-### 前提条件
-- ギャラリーあり状態。
+### Preconditions
+- Gallery filled state.
 
-### 手順
-1. リロードを実行し、離脱確認で「離れる」を選ぶ。
-2. もう一度「Live Camera」を開く。
+### Steps
+1. Reload and choose "Leave" in the leave confirmation.
+2. Open "Live Camera" again.
 
-### 期待結果
-- ギャラリーは空（「0 / 200 枚」と「No crops yet…」）で、前の画像は復元されない。
+### Expected results
+- The gallery is empty ("0 / 200" and "No crops yet…") and the previous images are not restored.

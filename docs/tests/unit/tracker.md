@@ -1,448 +1,448 @@
-# 単体テスト仕様書: tracker（`web/src/lib/tracker.ts`）
+# Unit test specification: tracker (`web/src/lib/tracker.ts`)
 
-- 対象: `Tracker`（`update` / `prune` / `reset` / `size`）、アクティビティ図 ACT-01
-- インプット: `docs/specs/detailed-design.md` 1-2 ACT-01、2-4「lib/tracker.ts」、5-1（`TRACK_IOU_THRESHOLD` = 0.3、`TRACK_MAX_MISSED` = 15）
-- 実行手段: vitest（jsdom）
+- Target: `Tracker` (`update` / `prune` / `reset` / `size`), activity diagram ACT-01
+- Input: `docs/specs/detailed-design.md` 1-2 ACT-01, 2-4 "lib/tracker.ts", 5-1 (`TRACK_IOU_THRESHOLD` = 0.3, `TRACK_MAX_MISSED` = 15)
+- Runner: vitest (jsdom)
 
-## 1. テスト方針
+## 1. Test policy
 
-- `Tracker` は `iou`（detection.ts）にだけ依存する。実物の `iou` を使い、モックは使わない（`iou` は別仕様で検証済みの純粋関数）。
-- ACT-01 の全分岐（候補ペア生成 / IoU 降順の貪欲割り当て / 割り当て済みスキップ / missed 加算 / missed 上限での削除 / 新規 track 作成）を最低 1 回通す。
-- 「IoU がしきい値ちょうど」は浮動小数の誤差を避けるため、`new Tracker({ iouThreshold })` で 2 進で正確に表せる値（0.5, 0.25）を指定して検証する。既定値 0.3 については、0.3 を挟む前後の値（0.29 / 0.31）で境界の両側を確認する（UT-TRK-005 / 006）。
-- 「missed 14/15」は `update([])` を繰り返す回数で作る。14 回で生存、15 回で削除。
-- 戻り値は「新規出現した det」。観測できるのは戻り値と `size` だけなので、内部状態（bbox 更新・missedFrames）は後続の `update` の挙動で間接的に検証する。
-- テスト名に ID（例: `UT-TRK-001`）を含める。各ケースで `new Tracker()` を作り直し、順序依存をなくす。
+- `Tracker` depends only on `iou` (detection.ts). The real `iou` is used, with no mocks (`iou` is a pure function verified in another specification).
+- Every branch of ACT-01 (creating candidate pairs / greedy assignment in descending IoU / skipping assigned ones / incrementing missed / deleting at the missed limit / creating new tracks) is run at least once.
+- "IoU exactly at the threshold" is verified with values that binary can represent exactly (0.5, 0.25), set through `new Tracker({ iouThreshold })`, to avoid floating-point error. For the default 0.3, values on either side (0.29 / 0.31) check both sides of the boundary (UT-TRK-005 / 006).
+- "missed 14/15" is created by the number of repeated `update([])` calls. The track survives 14 and is deleted at 15.
+- The return value is the newly appeared dets. Only the return value and `size` can be observed, so internal state (bbox updates, missedFrames) is verified indirectly through the behavior of later `update` calls.
+- Test names include the ID (for example `UT-TRK-001`). Each case creates a `new Tracker()` so there is no order dependence.
 
-## 2. テストデータ方針
+## 2. Test data policy
 
-- すべてテスト内のリテラル。ファクトリ `det(label, bbox, confidence = 0.9)`。
-- 基準ボックス: `A = [0, 0, 1, 1]`。部分ボックス `[0, 0, w, 1]` は A との IoU が `w`（交差 w、和集合 1）になる。
-- 個人情報・外部ファイルは使わない。冪等。
+- All data is literals in the tests. Factory: `det(label, bbox, confidence = 0.9)`.
+- Reference box: `A = [0, 0, 1, 1]`. A partial box `[0, 0, w, 1]` has an IoU of `w` with A (intersection w, union 1).
+- No personal information or external files are used. Idempotent.
 
-## 3. テストケース一覧
+## 3. Test case list
 
-| ID | 対象 | 観点 | 概要 |
+| ID | Target | Aspect | Summary |
 | --- | --- | --- | --- |
-| UT-TRK-001 | update | 正常値 | 初回の検出はすべて新規として返る |
-| UT-TRK-002 | update | 正常値 | 同じ物体が次フレームも映れば新規にならない |
-| UT-TRK-003 | update | 条件分岐 | ラベルが違えば同位置でも別物体 |
-| UT-TRK-004 | update | 境界値 | IoU がしきい値ちょうど（0.5 指定）は同一物体 |
-| UT-TRK-005 | update | 境界値 | 既定しきい値 0.3 のわずか下（0.29）は新規 |
-| UT-TRK-006 | update | 境界値 | 既定しきい値 0.3 のわずか上（0.31）は同一物体 |
-| UT-TRK-007 | update | 境界値 | IoU がしきい値のわずか下（0.5 指定で 0.49）は新規 |
-| UT-TRK-008 | update | 境界値 | 連続未検出 14 回では track が残る |
-| UT-TRK-009 | update | 境界値 | 連続未検出 15 回で track が消え再出現は新規 |
-| UT-TRK-010 | update | 状態遷移 | 再検出で missed が 0 に戻る |
-| UT-TRK-011 | update | 条件分岐 | 1 つの track に割り当てられる det は 1 つだけ |
-| UT-TRK-012 | update | 条件分岐 | IoU が高い方の det が優先して割り当てられる |
-| UT-TRK-013 | update | 組み合わせ | 複数 track・複数 det の対応付け |
-| UT-TRK-014 | update | 繰り返し処理 | 空配列の update は何も返さず missed だけ進む |
-| UT-TRK-015 | update | 状態遷移 | 移動する物体は直近 bbox に追従する |
-| UT-TRK-016 | update | 出力の正確性 | 新規 det は入力順で返る |
-| UT-TRK-017 | update | 出力の正確性 | 入力配列と det を変更しない |
-| UT-TRK-018 | constructor | 正常値 | 既定値は iou 0.3 / maxMissed 15 |
-| UT-TRK-019 | constructor | 境界値 | maxMissed を指定（3）した場合の削除タイミング |
-| UT-TRK-020 | prune | 正常値 | 対象外クラスの track だけ消える |
-| UT-TRK-021 | prune | 境界値 | 空集合なら全 track が消える |
-| UT-TRK-022 | prune | 境界値 | すべて含む集合なら何も消えない |
-| UT-TRK-023 | prune | 状態遷移 | prune で消えたクラスは再出現時に新規になる |
-| UT-TRK-024 | reset | 状態遷移 | reset で全 track が消え同じ物体が新規になる |
-| UT-TRK-025 | reset | 境界値 | track がない状態の reset / prune は何も起こさない |
-| UT-TRK-026 | size | 出力の正確性 | size が track 数を反映する |
+| UT-TRK-001 | update | Normal value | All detections in the first frame are returned as new |
+| UT-TRK-002 | update | Normal value | The same object in the next frame is not new |
+| UT-TRK-003 | update | Conditional branch | A different label in the same place is a different object |
+| UT-TRK-004 | update | Boundary value | IoU exactly at the threshold (set to 0.5) is the same object |
+| UT-TRK-005 | update | Boundary value | Slightly below the default threshold 0.3 (0.29) is new |
+| UT-TRK-006 | update | Boundary value | Slightly above the default threshold 0.3 (0.31) is the same object |
+| UT-TRK-007 | update | Boundary value | IoU slightly below the threshold (0.49 when set to 0.5) is new |
+| UT-TRK-008 | update | Boundary value | The track remains after 14 consecutive misses |
+| UT-TRK-009 | update | Boundary value | The track disappears after 15 consecutive misses, and reappearance is new |
+| UT-TRK-010 | update | State transition | Re-detection returns missed to 0 |
+| UT-TRK-011 | update | Conditional branch | Only one det is assigned to one track |
+| UT-TRK-012 | update | Conditional branch | The det with the higher IoU is assigned first |
+| UT-TRK-013 | update | Combination | Matching several tracks with several dets |
+| UT-TRK-014 | update | Iteration | update with an empty array returns nothing and only advances missed |
+| UT-TRK-015 | update | State transition | A moving object is followed by its latest bbox |
+| UT-TRK-016 | update | Output correctness | New dets are returned in input order |
+| UT-TRK-017 | update | Output correctness | Does not modify the input array or dets |
+| UT-TRK-018 | constructor | Normal value | Defaults are iou 0.3 / maxMissed 15 |
+| UT-TRK-019 | constructor | Boundary value | When a track is deleted if maxMissed is set (3) |
+| UT-TRK-020 | prune | Normal value | Only tracks of non-target classes disappear |
+| UT-TRK-021 | prune | Boundary value | An empty set removes all tracks |
+| UT-TRK-022 | prune | Boundary value | A set containing everything removes nothing |
+| UT-TRK-023 | prune | State transition | A class removed by prune is new when it reappears |
+| UT-TRK-024 | reset | State transition | reset removes all tracks, and the same object becomes new |
+| UT-TRK-025 | reset | Boundary value | reset / prune with no tracks do nothing |
+| UT-TRK-026 | size | Output correctness | size reflects the number of tracks |
 
-## UT-TRK-001 初回の検出はすべて新規として返る
+## UT-TRK-001 All detections in the first frame are returned as new
 
 - **ID**: UT-TRK-001
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`new Tracker()`（空）。
+### Preconditions
+`new Tracker()` (empty).
 
-### 入力
+### Input
 `update([person@A, dog@[0,0,0.2,0.2]])`
 
-### 期待結果
-- 戻り値は入力と同じ 2 件（同一参照の det）。
-- `size === 2`。
+### Expected results
+- The return value is the same 2 items as the input (same det references).
+- `size === 2`.
 
-## UT-TRK-002 同じ物体が次フレームも映れば新規にならない
+## UT-TRK-002 The same object in the next frame is not new
 
 - **ID**: UT-TRK-002
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`update([person@A])` 済み。
+### Preconditions
+`update([person@A])` already done.
 
-### 入力
-`update([person@A])`（同一位置）
+### Input
+`update([person@A])` (same place)
 
-### 期待結果
-戻り値 `[]`、`size === 1`。
+### Expected results
+Return value `[]`, `size === 1`.
 
-## UT-TRK-003 ラベルが違えば別物体
+## UT-TRK-003 A different label is a different object
 
 - **ID**: UT-TRK-003
-- **観点**: 条件分岐
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Conditional branch
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`update([person@A])` 済み。
+### Preconditions
+`update([person@A])` already done.
 
-### 入力
-`update([dog@A])`（bbox は同じ、ラベルのみ異なる）
+### Input
+`update([dog@A])` (same bbox, only the label differs)
 
-### 期待結果
-戻り値は `dog` の 1 件。`size === 2`（person の track は missed=1 で残る）。
+### Expected results
+The return value is the 1 `dog`. `size === 2` (the person track remains with missed=1).
 
-## UT-TRK-004 IoU がしきい値ちょうどなら同一物体（境界）
+## UT-TRK-004 IoU exactly at the threshold is the same object (boundary)
 
 - **ID**: UT-TRK-004
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`new Tracker({ iouThreshold: 0.5 })`。`update([person@[0,0,1,1]])` 済み。
+### Preconditions
+`new Tracker({ iouThreshold: 0.5 })`. `update([person@[0,0,1,1]])` already done.
 
-### 入力
-`update([person@[0,0,0.5,1]])`（A との IoU = 0.5/1 = 0.5 ちょうど）
+### Input
+`update([person@[0,0,0.5,1]])` (IoU with A = 0.5/1 = exactly 0.5)
 
-### 期待結果
-戻り値 `[]`（`>=` なので割り当てられる）。`size === 1`。
+### Expected results
+Return value `[]` (assigned because of `>=`). `size === 1`.
 
-## UT-TRK-005 既定しきい値 0.3 のわずか下は新規（境界）
+## UT-TRK-005 Slightly below the default threshold 0.3 is new (boundary)
 
 - **ID**: UT-TRK-005
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`new Tracker()`（既定）。`update([person@[0,0,1,1]])` 済み。
+### Preconditions
+`new Tracker()` (defaults). `update([person@[0,0,1,1]])` already done.
 
-### 入力
-`update([person@[0,0,0.29,1]])`（IoU = 0.29）
+### Input
+`update([person@[0,0,0.29,1]])` (IoU = 0.29)
 
-### 期待結果
-戻り値は入力の 1 件（新規）。`size === 2`。
+### Expected results
+The return value is the 1 input item (new). `size === 2`.
 
-## UT-TRK-006 既定しきい値 0.3 のわずか上は同一物体（境界）
+## UT-TRK-006 Slightly above the default threshold 0.3 is the same object (boundary)
 
 - **ID**: UT-TRK-006
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-UT-TRK-005 と同じ。
+### Preconditions
+UT-TRK-005 setup is reused.
 
-### 入力
-`update([person@[0,0,0.31,1]])`（IoU = 0.31）
+### Input
+`update([person@[0,0,0.31,1]])` (IoU = 0.31)
 
-### 期待結果
-戻り値 `[]`。`size === 1`。
+### Expected results
+Return value `[]`. `size === 1`.
 
-## UT-TRK-007 IoU がしきい値のわずか下は新規（境界）
+## UT-TRK-007 IoU slightly below the threshold is new (boundary)
 
 - **ID**: UT-TRK-007
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`new Tracker({ iouThreshold: 0.5 })`。`update([person@[0,0,1,1]])` 済み。
+### Preconditions
+`new Tracker({ iouThreshold: 0.5 })`. `update([person@[0,0,1,1]])` already done.
 
-### 入力
-`update([person@[0,0,0.49,1]])`（IoU = 0.49）
+### Input
+`update([person@[0,0,0.49,1]])` (IoU = 0.49)
 
-### 期待結果
-戻り値は 1 件（新規）。`size === 2`。
+### Expected results
+The return value is 1 item (new). `size === 2`.
 
-## UT-TRK-008 連続未検出 14 回では track が残る（境界）
+## UT-TRK-008 The track remains after 14 consecutive misses (boundary)
 
 - **ID**: UT-TRK-008
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`new Tracker()`。`update([person@A])` 済み。
+### Preconditions
+`new Tracker()`. `update([person@A])` already done.
 
-### 入力
-`update([])` を 14 回、その後 `update([person@A])`
+### Input
+`update([])` 14 times, then `update([person@A])`
 
-### 期待結果
-- 14 回目の `update([])` 後の `size === 1`。
-- 最後の `update` の戻り値は `[]`（同じ物体として扱われ、新規にならない）。
+### Expected results
+- `size === 1` after the 14th `update([])`.
+- The last `update` returns `[]` (treated as the same object, not new).
 
-## UT-TRK-009 連続未検出 15 回で track が消える（境界）
+## UT-TRK-009 The track disappears after 15 consecutive misses (boundary)
 
 - **ID**: UT-TRK-009
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-UT-TRK-008 と同じ。
+### Preconditions
+UT-TRK-008 setup is reused.
 
-### 入力
-`update([])` を 15 回、その後 `update([person@A])`
+### Input
+`update([])` 15 times, then `update([person@A])`
 
-### 期待結果
-- 14 回目までは `size === 1`、15 回目の `update([])` 後に `size === 0`（`missedFrames >= TRACK_MAX_MISSED` で削除）。
-- 最後の `update` の戻り値は入力の 1 件（新規として再出現）。`size === 1`。
+### Expected results
+- `size === 1` up to the 14th, and `size === 0` after the 15th `update([])` (deleted by `missedFrames >= TRACK_MAX_MISSED`).
+- The last `update` returns the 1 input item (reappeared as new). `size === 1`.
 
-## UT-TRK-010 再検出で missed が 0 に戻る
+## UT-TRK-010 Re-detection returns missed to 0
 
 - **ID**: UT-TRK-010
-- **観点**: 状態遷移
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: State transition
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`update([person@A])` 済み。
+### Preconditions
+`update([person@A])` already done.
 
-### 入力
-`update([])` を 10 回 → `update([person@A])`（再検出）→ `update([])` を 14 回
+### Input
+`update([])` 10 times → `update([person@A])` (re-detected) → `update([])` 14 times
 
-### 期待結果
-`size === 1`（再検出で missed が 0 に戻るため、その後の 14 回では消えない。戻らなければ合計 24 回で消えているはず）。
+### Expected results
+`size === 1` (re-detection returns missed to 0, so the following 14 calls do not remove the track; otherwise it would have been removed within the 24 in total).
 
-## UT-TRK-011 1 つの track に割り当てられる det は 1 つだけ
+## UT-TRK-011 Only one det is assigned to one track
 
 - **ID**: UT-TRK-011
-- **観点**: 条件分岐
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Conditional branch
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`update([person@[0,0,1,1]])` 済み。
+### Preconditions
+`update([person@[0,0,1,1]])` already done.
 
-### 入力
-`update([person@[0,0,0.9,1], person@[0,0,0.8,1]])`（どちらも IoU >= 0.3）
+### Input
+`update([person@[0,0,0.9,1], person@[0,0,0.8,1]])` (both IoU >= 0.3)
 
-### 期待結果
-戻り値は 1 件で、IoU が低い方 `[0,0,0.8,1]` の det。`size === 2`。
+### Expected results
+The return value is 1 item, the det with the lower IoU, `[0,0,0.8,1]`. `size === 2`.
 
-## UT-TRK-012 IoU が高い方の det が優先される
+## UT-TRK-012 The det with the higher IoU takes priority
 
 - **ID**: UT-TRK-012
-- **観点**: 条件分岐
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Conditional branch
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`update([person@[0,0,1,1]])` 済み。
+### Preconditions
+`update([person@[0,0,1,1]])` already done.
 
-### 入力
-入力順を変えて 2 通り:
+### Input
+Two runs with different input order:
 (a) `update([person@[0,0,0.5,1], person@[0,0,0.9,1]])`
 (b) `update([person@[0,0,0.9,1], person@[0,0,0.5,1]])`
 
-### 期待結果
-どちらも、IoU が低い `[0,0,0.5,1]` の det だけが戻り値になる（入力順に関係なく高 IoU が割り当てられる）。
+### Expected results
+In both, only the det with the lower IoU, `[0,0,0.5,1]`, is returned (the higher IoU is assigned regardless of input order).
 
-## UT-TRK-013 複数 track・複数 det の対応付け
+## UT-TRK-013 Matching several tracks with several dets
 
 - **ID**: UT-TRK-013
-- **観点**: 組み合わせ
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Combination
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`update([person@[0,0,0.4,1], person@[0.6,0,1,1]])` 済み（`size === 2`）。
+### Preconditions
+`update([person@[0,0,0.4,1], person@[0.6,0,1,1]])` already done (`size === 2`).
 
-### 入力
+### Input
 `update([person@[0.62,0,1,1], person@[0.01,0,0.41,1], dog@[0.4,0,0.6,1]])`
 
-### 期待結果
-戻り値は `dog` の 1 件のみ（2 人の person は入力順が逆でも位置で対応付く）。`size === 3`。
+### Expected results
+Only the 1 `dog` is returned (the two people are matched by position even though the input order is reversed). `size === 3`.
 
-## UT-TRK-014 空配列の update
+## UT-TRK-014 update with an empty array
 
 - **ID**: UT-TRK-014
-- **観点**: 繰り返し処理
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Iteration
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-(a) 空の Tracker に `update([])`、(b) track がある状態で `update([])`
+### Input
+(a) `update([])` on an empty Tracker, (b) `update([])` with tracks present
 
-### 期待結果
-(a) 戻り値 `[]`、`size === 0`。(b) 戻り値 `[]`、`size` は変わらない（missed が増えるだけ）。
+### Expected results
+(a) Return value `[]`, `size === 0`. (b) Return value `[]`, `size` unchanged (only missed increases).
 
-## UT-TRK-015 移動する物体は直近の bbox に追従する
+## UT-TRK-015 A moving object is followed by its latest bbox
 
 - **ID**: UT-TRK-015
-- **観点**: 状態遷移
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: State transition
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`update([person@[0,0,0.4,1]])` 済み。
+### Preconditions
+`update([person@[0,0,0.4,1]])` already done.
 
-### 入力
-`[0.1,0,0.5,1]` → `[0.2,0,0.6,1]` → `[0.3,0,0.7,1]` → `[0.4,0,0.8,1]` → `[0.5,0,0.9,1]` と 1 フレームごとに 0.1 ずつ移動して `update`（隣接フレーム間の IoU は 0.6、最初の位置とは終点で重なり 0）
+### Input
+Move by 0.1 per frame, `[0.1,0,0.5,1]` → `[0.2,0,0.6,1]` → `[0.3,0,0.7,1]` → `[0.4,0,0.8,1]` → `[0.5,0,0.9,1]`, calling `update` each time (the IoU between adjacent frames is 0.6, and the end point has 0 overlap with the first position)
 
-### 期待結果
-すべての `update` が `[]` を返し、`size === 1`（最初の bbox ではなく直近の bbox と比較される）。
+### Expected results
+Every `update` returns `[]` and `size === 1` (compared with the latest bbox, not the first).
 
-## UT-TRK-016 新規 det は入力順で返る
+## UT-TRK-016 New dets are returned in input order
 
 - **ID**: UT-TRK-016
-- **観点**: 出力の正確性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Output correctness
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
+### Input
 `update([cat@[0,0,0.1,0.1], dog@[0.5,0.5,0.6,0.6], bird@[0.8,0.8,0.9,0.9]])`
 
-### 期待結果
-戻り値のラベル順が `['cat', 'dog', 'bird']`。
+### Expected results
+The labels of the return value are in the order `['cat', 'dog', 'bird']`.
 
-## UT-TRK-017 入力を変更しない
+## UT-TRK-017 Does not modify the input
 
 - **ID**: UT-TRK-017
-- **観点**: 出力の正確性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Output correctness
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`Object.freeze` した det 配列（各 det も freeze）を `update` に渡す。
+### Input
+Pass a det array frozen with `Object.freeze` (each det also frozen) to `update`.
 
-### 期待結果
-例外が発生しない。入力配列の長さ・中身は呼び出し前後で同じ。
+### Expected results
+No exception occurs. The length and contents of the input array are the same before and after the call.
 
-## UT-TRK-018 既定値
+## UT-TRK-018 Defaults
 
 - **ID**: UT-TRK-018
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-`new Tracker()` と、`opts` が `{}` の `new Tracker({})`
+### Input
+`new Tracker()`, and `new Tracker({})` with `opts` as `{}`
 
-### 期待結果
-どちらも UT-TRK-005/006（0.3）と UT-TRK-008/009（15）と同じ振る舞い（`TRACK_IOU_THRESHOLD`/`TRACK_MAX_MISSED` が既定として使われる）。
+### Expected results
+Both behave as in UT-TRK-005/006 (0.3) and UT-TRK-008/009 (15) (`TRACK_IOU_THRESHOLD`/`TRACK_MAX_MISSED` are used as defaults).
 
-## UT-TRK-019 maxMissed を指定した場合
+## UT-TRK-019 When maxMissed is set
 
 - **ID**: UT-TRK-019
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`new Tracker({ maxMissed: 3 })`。`update([person@A])` 済み。
+### Preconditions
+`new Tracker({ maxMissed: 3 })`. `update([person@A])` already done.
 
-### 入力
-`update([])` を 2 回 → `size` 確認 → さらに 1 回 → `size` 確認
+### Input
+`update([])` twice → check `size` → once more → check `size`
 
-### 期待結果
-2 回後 `size === 1`、3 回後 `size === 0`。
+### Expected results
+`size === 1` after 2 calls, `size === 0` after 3.
 
-## UT-TRK-020 対象外クラスの track だけ消える
+## UT-TRK-020 Only tracks of non-target classes disappear
 
 - **ID**: UT-TRK-020
-- **観点**: 正常値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Normal value
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`update([person@[0,0,0.2,0.2], dog@[0.5,0.5,0.7,0.7]])` 済み（`size === 2`）。
+### Preconditions
+`update([person@[0,0,0.2,0.2], dog@[0.5,0.5,0.7,0.7]])` already done (`size === 2`).
 
-### 入力
+### Input
 `prune(new Set(['person']))`
 
-### 期待結果
-`size === 1`。続けて `update([person@[0,0,0.2,0.2]])` は `[]`（person は残っている）。
+### Expected results
+`size === 1`. A following `update([person@[0,0,0.2,0.2]])` returns `[]` (person remains).
 
-## UT-TRK-021 空集合の prune
+## UT-TRK-021 prune with an empty set
 
 - **ID**: UT-TRK-021
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-2 件の track がある状態で `prune(new Set())`
+### Input
+`prune(new Set())` with 2 tracks present
 
-### 期待結果
-`size === 0`。
+### Expected results
+`size === 0`.
 
-## UT-TRK-022 すべて含む集合の prune
+## UT-TRK-022 prune with a set containing everything
 
 - **ID**: UT-TRK-022
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-person / dog の track がある状態で `prune(new Set(['person', 'dog', 'cat']))`
+### Input
+`prune(new Set(['person', 'dog', 'cat']))` with person / dog tracks present
 
-### 期待結果
-`size` は変わらない（2）。
+### Expected results
+`size` does not change (2).
 
-## UT-TRK-023 prune したクラスの再出現は新規になる
+## UT-TRK-023 A pruned class is new when it reappears
 
 - **ID**: UT-TRK-023
-- **観点**: 状態遷移
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: State transition
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`update([dog@A])` 済み → `prune(new Set(['person']))`（dog の track が消える）。
+### Preconditions
+`update([dog@A])` already done → `prune(new Set(['person']))` (the dog track disappears).
 
-### 入力
+### Input
 `update([dog@A])`
 
-### 期待結果
-戻り値は入力の 1 件（新規）。
+### Expected results
+The return value is the 1 input item (new).
 
 ## UT-TRK-024 reset
 
 - **ID**: UT-TRK-024
-- **観点**: 状態遷移
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: State transition
+- **Runner**: vitest
+- **Reason**: -
 
-### 前提条件
-`update([person@A])` 済み。
+### Preconditions
+`update([person@A])` already done.
 
-### 入力
+### Input
 `reset()` → `update([person@A])`
 
-### 期待結果
-`reset()` 直後 `size === 0`。続く `update` は入力の 1 件を返す（新規）。
+### Expected results
+`size === 0` right after `reset()`. The following `update` returns the 1 input item (new).
 
-## UT-TRK-025 track がない状態での reset / prune
+## UT-TRK-025 reset / prune with no tracks
 
 - **ID**: UT-TRK-025
-- **観点**: 境界値
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Boundary value
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-空の Tracker に `reset()`、`prune(new Set(['person']))`
+### Input
+`reset()` and `prune(new Set(['person']))` on an empty Tracker
 
-### 期待結果
-例外が発生せず `size === 0`。
+### Expected results
+No exception occurs and `size === 0`.
 
-## UT-TRK-026 size が track 数を反映する
+## UT-TRK-026 size reflects the number of tracks
 
 - **ID**: UT-TRK-026
-- **観点**: 出力の正確性
-- **実行手段**: vitest
-- **理由**: -
+- **Aspect**: Output correctness
+- **Runner**: vitest
+- **Reason**: -
 
-### 入力
-初期 → `update` で 3 件追加 → 1 件が 15 回消失して削除 → `reset`
+### Input
+Initial → add 3 with `update` → 1 is missed 15 times and deleted → `reset`
 
-### 期待結果
-`size` が順に 0 → 3 → 2 → 0。
+### Expected results
+`size` goes 0 → 3 → 2 → 0.
